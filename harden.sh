@@ -44,7 +44,7 @@ LOG="/var/log/lynis-fix.log"
 mkdir -p "$BK"
 export DEBIAN_FRONTEND=noninteractive
 
-# Terminalgröße ermitteln und vollen Platz nutzen
+# Terminalgröße ermitteln
 TERM_COLS="$(tput cols 2>/dev/null || echo 120)"
 TERM_LINES="$(tput lines 2>/dev/null || echo 36)"
 (( TERM_COLS < 80 )) && TERM_COLS=80
@@ -56,7 +56,7 @@ if (( USE_TUI )) && command -v whiptail >/dev/null 2>&1 && [[ -t 0 && -t 1 ]]; t
 fi
 
 # ------------------------------------------------------------------------------
-#  Farben & Ausgabe-Helfer
+#  Farben & UTF-8-sichere Ausgabe-Helfer
 # ------------------------------------------------------------------------------
 G=$'\e[32m'
 Y=$'\e[33m'
@@ -68,22 +68,31 @@ D=$'\e[2m'
 BOLD=$'\e[1m'
 N=$'\e[0m'
 
-line_repeat() {
-  local ch="$1" n="$2"
-  printf "%${n}s" "" | tr ' ' "$ch"
+# UTF-8-sichere Wiederholung ohne tr (verhindert kaputte Multi-Byte-Zeichen)
+repeat_str() {
+  local ch="$1" count="$2" out="" i
+  (( count < 0 )) && count=0
+  for (( i = 0; i < count; i++ )); do
+    out+="$ch"
+  done
+  printf '%s' "$out"
 }
 
-hr()    { printf "${D}%s${N}\n" "$(line_repeat "─" "$TERM_COLS")"; }
+hr()    { printf "${D}%s${N}\n" "$(repeat_str "─" "$TERM_COLS")"; }
 info()  { printf "  ${B}[INFO]${N} %s\n" "$*"; }
 ok()    { printf "  ${G}[ OK ]${N} %s\n" "$*"; }
 warn()  { printf "  ${Y}[WARN]${N} %s\n" "$*"; }
 bad()   { printf "  ${R}[FIX ]${N} %s\n" "$*"; }
 step()  { printf "  ${C}▸${N} %s\n" "$*"; }
 head_() {
-  printf "\n${BOLD}${B}═══ %s %s${N}\n" "$*" "$(line_repeat "═" $(( TERM_COLS - ${#1} - 6 > 4 ? TERM_COLS - ${#1} - 6 : 4 )))"
+  local pad=$(( TERM_COLS - ${#1} - 5 ))
+  (( pad < 4 )) && pad=4
+  printf "\n${BOLD}${B}═══ %s %s${N}\n" "$*" "$(repeat_str "═" "$pad")"
 }
 grp_()  {
-  printf "\n${BOLD}${M}┌── GRUPPE: %s %s${N}\n" "$*" "$(line_repeat "─" $(( TERM_COLS - ${#1} - 13 > 4 ? TERM_COLS - ${#1} - 13 : 4 )))"
+  local pad=$(( TERM_COLS - ${#1} - 12 ))
+  (( pad < 4 )) && pad=4
+  printf "\n${BOLD}${M}┌── GRUPPE: %s %s${N}\n" "$*" "$(repeat_str "─" "$pad")"
 }
 log()   { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
@@ -162,7 +171,7 @@ pkg_install() {
 }
 
 pkg_item() {
-  local id="$1" desc="$2" pkg="$3" def="${4:-y}" note="${5:-}"
+  local id="$1" desc="$2" pkg="$3" def="${4:-n}" note="${5:-}"
   if is_installed "$pkg"; then
     return 0
   fi
@@ -199,18 +208,19 @@ mod_in_use() {
 }
 
 # ------------------------------------------------------------------------------
-#  Zustands-Checks (0 = offen / relevant, 1 = bereits erledigt / nicht zutreffend)
+#  Top-5 risikoarme High-Impact sysctl-Werte (99% Server-sicher)
 # ------------------------------------------------------------------------------
-# Top-5 risikoarme High-Impact sysctl-Werte:
-# Format: "key|expected|beschreibung"
 SYSCTL_TOP5=(
-  "kernel.kptr_restrict|2|Versteckt Kernel-Speicheradressen (auch vor root). Erschwert Exploits, die Speicherlayouts (KASLR/Adressen) auslesen."
+  "kernel.kptr_restrict|2|Versteckt Kernel-Speicheradressen (auch vor root). Erschwert Exploits, die Speicherlayouts auslesen."
   "dev.tty.ldisc_autoload|0|Verhindert automatisches Nachladen von TTY-Line-Discipline-Modulen durch unprivilegierte Prozesse."
-  "net.core.bpf_jit_harden|2|Härtet den eBPF-JIT-Compiler (z. B. durch Constant Blinding) gegen Kernel-Exploits bei minimalem Performance-Einfluss."
+  "net.core.bpf_jit_harden|2|Härtet den eBPF-JIT-Compiler (z. B. Constant Blinding) gegen Kernel-Exploits bei minimalem Overhead."
   "fs.protected_fifos|2|Schützt Named Pipes (FIFOs) in geteilten Verzeichnissen (z. B. /tmp) vor Spoofing und Race-Conditions."
-  "net.ipv4.conf.all.send_redirects|0|Verbietet dem Host das Senden von ICMP-Redirect-Paketen (auf Nicht-Routern unproblematisch und verhindert falsche Routenhinweise)."
+  "net.ipv4.conf.all.send_redirects|0|Verbietet dem Host das Senden von ICMP-Redirect-Paketen (auf Nicht-Routern unproblematisch)."
 )
 
+# ------------------------------------------------------------------------------
+#  Zustands-Checks (0 = offen / relevant, 1 = bereits erledigt / nicht zutreffend)
+# ------------------------------------------------------------------------------
 check_pending_packages() {
   local p
   for p in libpam-tmpdir apt-listchanges debsums apt-show-versions apt-listbugs; do
@@ -239,7 +249,6 @@ check_pending_sysctl_top5() {
 }
 
 check_pending_boot_services() {
-  # Immer als Analyse/Check verfügbar, falls GRUB-Passwort fehlt oder laufende Services analysiert werden sollen
   return 0
 }
 
@@ -252,6 +261,7 @@ check_pending_auth() {
   if ! is_installed libpam-passwdqc && ! is_installed libpam-pwquality; then
     return 0
   fi
+  [[ -r /etc/shadow ]] && return 0
   return 1
 }
 
@@ -312,10 +322,6 @@ check_pending_php() {
 }
 
 check_pending_logging_banner_acct() {
-  local f
-  for f in /etc/issue /etc/issue.net; do
-    grep -qiE 'unbefugt|unauthori|authorized' "$f" 2>/dev/null || return 0
-  done
   is_installed acct || return 0
   is_installed auditd || return 0
   if ! is_installed sysstat || ! grep -q '^ENABLED="true"' /etc/default/sysstat 2>/dev/null; then
@@ -349,13 +355,11 @@ check_pending_manual_hints() {
 }
 
 check_pending_compiler() {
-  local c p
+  local c p perms
   for c in gcc g++ cc c++ as; do
     p="$(command -v "$c" 2>/dev/null)" || continue
     p="$(readlink -f "$p")"
     if [[ -x "$p" && -O "$p" ]]; then
-      # Prüfen ob 'others' noch Lese-/Ausführrechte hat
-      local perms
       perms="$(stat -c '%a' "$p" 2>/dev/null || echo "0755")"
       if (( (10#${perms: -1} & 5) != 0 )); then
         return 0
@@ -366,27 +370,26 @@ check_pending_compiler() {
 }
 
 # ------------------------------------------------------------------------------
-#  MODUL-FUNKTIONEN (mit allen Details & Erklärungen)
+#  MODUL-FUNKTIONEN
 # ------------------------------------------------------------------------------
 mod_packages() {
   head_ "Basis-Pakete (DEB-0280, DEB-0811, PKGS-7370, PKGS-7394, DEB-0810)"
-  info "Prüft und installiert nützliche Debian/Ubuntu-Sicherheits- und Audit-Werkzeuge."
-  pkg_item DEB-0280  "PAM-Tmpdir: eigenes \$TMP/\$TMPDIR pro Nutzer gegen /tmp-Races" libpam-tmpdir     y
-  pkg_item DEB-0811  "apt-listchanges: zeigt NEWS/Changelogs vor Paket-Upgrades"      apt-listchanges   y
-  pkg_item PKGS-7370 "debsums: prüft installierte Dateien gegen MD5-Prüfsummen"      debsums           y
-  pkg_item PKGS-7394 "apt-show-versions: zeigt Paketversionen & Release-Stände"      apt-show-versions y
-  pkg_item DEB-0810  "apt-listbugs: warnt vor kritischen Bugs vor Installation"       apt-listbugs      n \
+  pkg_item DEB-0280  "PAM-Tmpdir (privates \$TMP/\$TMPDIR pro Nutzer)" libpam-tmpdir     n
+  pkg_item DEB-0811  "apt-listchanges (NEWS/Changelogs vor Upgrade)" apt-listchanges   n
+  pkg_item PKGS-7370 "debsums (Paket-Integritätsprüfung)"          debsums           n
+  pkg_item PKGS-7394 "apt-show-versions (Paketstände)"            apt-show-versions n
+  pkg_item DEB-0810  "apt-listbugs (Bug-Warnungen vor Install)"    apt-listbugs      n \
     "Kann nicht-interaktive Automatisierung/Skripte durch Rückfragen blockieren."
 }
 
 mod_unattended() {
   head_ "Automatische Sicherheitsupdates (PKGS-7420)"
-  info "Aktiviert unattended-upgrades für automatische Sicherheitsupdates ohne automatischen Reboot."
   if is_installed unattended-upgrades && grep -qs 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades; then
     ok "unattended-upgrades ist bereits aktiv"
   else
-    bad "Automatische Sicherheitsupdates sind noch nicht vollständig aktiviert"
-    if ask "unattended-upgrades installieren und 20auto-upgrades setzen?" y; then
+    bad "Automatische Sicherheitsupdates noch nicht vollständig aktiv"
+    info "Aktiviert nur Sicherheitsupdates (Standard-Origins), keinen automatischen Reboot."
+    if ask "unattended-upgrades installieren und aktivieren?" y; then
       pkg_install unattended-upgrades
       printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' \
         | write_file /etc/apt/apt.conf.d/20auto-upgrades
@@ -396,7 +399,6 @@ mod_unattended() {
 
 mod_sysctl_top5() {
   head_ "Top 5 risikoarme High-Impact Kernel-Sysctl-Werte (KRNL-6000)"
-  info "Setzt nur noch abweichende Werte aus den 5 empfohlenen Härtungs-Parametern."
   local sysctl_file="/etc/sysctl.d/99-lynis-kernel-hardening.conf"
   local -a lines=()
   local entry key exp desc cur
@@ -405,12 +407,12 @@ mod_sysctl_top5() {
     IFS='|' read -r key exp desc <<< "$entry"
     cur="$(sysctl -n "$key" 2>/dev/null || echo "N/A")"
     if [[ "$cur" == "N/A" ]]; then
-      info "$key ist auf diesem Kernel nicht vorhanden (übersprungen)"
+      info "$key auf diesem Kernel nicht vorhanden (übersprungen)"
     elif [[ "$cur" == "$exp" ]]; then
-      ok "$key = $cur (bereits auf Zielwert $exp)"
+      ok "$key = $cur (bereits optimal)"
     else
-      bad "$key ist aktuell '$cur' (Zielwert: '$exp')"
-      info "Wirkung: $desc"
+      bad "$key = $cur  (empfohlen: $exp)"
+      info "$desc"
       if ask "$key = $exp setzen?" y; then
         lines+=("$key = $exp")
       fi
@@ -429,7 +431,7 @@ mod_sysctl_top5() {
       exp="$(awk '{print $3}' <<< "$entry")"
       run sysctl -w "${key}=${exp}"
     done
-    ok "Gespeichert in $sysctl_file und zur Laufzeit angewendet"
+    ok "Sysctl-Werte in $sysctl_file gespeichert und angewendet"
   fi
 }
 
@@ -438,11 +440,10 @@ mod_boot_services() {
   if grep -qs '^password_pbkdf2' /etc/grub.d/* /boot/grub/grub.cfg 2>/dev/null; then
     ok "BOOT-5122: GRUB-Passwortschutz erkannt"
   else
-    warn "BOOT-5122: Kein GRUB-Passwort gesetzt. Wird absichtlich nicht automatisch gesetzt (Aussperr-Risiko bei Cloud/VPS)."
-    info "Anleitung: 'grub-mkpasswd-pbkdf2' ausführen, in /etc/grub.d/40_custom eintragen und 'update-grub' starten."
+    warn "BOOT-5122: Kein GRUB-Passwort. Bewusst keine Automatik (Aussperr-Risiko bei Cloud/VPS)."
   fi
-  info "BOOT-5180: Aktives Default-Target: $(systemctl get-default 2>/dev/null || echo 'unbekannt')"
-  info "BOOT-5264: Top-10 laufende Services mit höchstem Exposure-Score (höher = mehr Angriffsfläche):"
+  info "BOOT-5180: Default-Target: $(systemctl get-default 2>/dev/null || echo 'unbekannt')"
+  info "BOOT-5264: Top-10 laufende Services nach Exposure-Score (nur Analyse):"
   systemctl list-units --type=service --state=running --no-legend 2>/dev/null \
     | awk '{print $1}' \
     | while read -r s; do
@@ -452,8 +453,9 @@ mod_boot_services() {
       done | sort -rn | head -10
 }
 
+# Feingranulares AUTH-Modul: Einzelpunkte gezielt wählbar
 mod_auth() {
-  head_ "Passwort-Richtlinien, Stärke & Accounts (AUTH-9230, 9262, 9282, 9284, 9286)"
+  head_ "Auth & Konten — Feingranulare Auswahl (AUTH-9230, 9262, 9282, 9284, 9286)"
   local LD="/etc/login.defs"
   local max_d min_d enc_m rounds_min
   max_d="$(grep -E '^PASS_MAX_DAYS' "$LD" 2>/dev/null | awk '{print $2}')"
@@ -461,49 +463,108 @@ mod_auth() {
   enc_m="$(grep -E '^ENCRYPT_METHOD' "$LD" 2>/dev/null | awk '{print $2}')"
   rounds_min="$(grep -E '^SHA_CRYPT_MIN_ROUNDS' "$LD" 2>/dev/null | awk '{print $2}')"
 
-  info "Aktuelle /etc/login.defs Werte: PASS_MAX_DAYS=${max_d:-n/a}, PASS_MIN_DAYS=${min_d:-n/a}, ENCRYPT_METHOD=${enc_m:-n/a}, SHA_CRYPT_MIN_ROUNDS=${rounds_min:-n/a}"
-  if [[ "$max_d" != "365" || "$min_d" != "1" ]]; then
-    bad "AUTH-9230/9286: Passwort-Alter/Rounds weichen ab (gilt nur für neue/geänderte Passwörter)"
-    if ask "PASS_MAX_DAYS=365, PASS_MIN_DAYS=1, SHA_CRYPT_MIN/MAX_ROUNDS=65536/100000 setzen?" y; then
+  info "Aktuell (/etc/login.defs): MAX=${max_d:-n/a}, MIN=${min_d:-n/a}, METHOD=${enc_m:-n/a}, ROUNDS_MIN=${rounds_min:-n/a}"
+
+  if (( HAS_WHIPTAIL )); then
+    local wt_h wt_w
+    wt_h=$(( TERM_LINES - 6 ))
+    wt_w=$(( TERM_COLS - 6 ))
+    (( wt_h < 14 )) && wt_h=14
+    (( wt_w < 78 )) && wt_w=78
+
+    local s_login="OFF" s_pwq="OFF" s_exp="OFF" s_lock="OFF"
+    [[ "$max_d" != "365" || "$min_d" != "1" ]] && s_login="ON"
+    if ! is_installed libpam-passwdqc && ! is_installed libpam-pwquality; then
+      s_pwq="ON"
+    fi
+
+    local raw
+    raw=$(whiptail \
+      --title "AUTH-Details genau wählen" \
+      --checklist "Wähle gezielt aus, welche AUTH-Schritte ausgeführt werden sollen:\n[Leertaste] = Umschalten  |  [Enter] = Bestätigen" \
+      "$wt_h" "$wt_w" 6 \
+      "login_defs"  "login.defs: PASS_MAX_DAYS=365, PASS_MIN_DAYS=1, SHA_ROUNDS (nur neue Passwörter)" "$s_login" \
+      "pwquality"   "PAM: libpam-pwquality installieren (prüft neue Passwörter auf Stärke)"          "$s_pwq" \
+      "audit_exp"   "Analyse: Konten ohne Ablaufdatum (chage -l / /etc/shadow) anzeigen"            "$s_exp" \
+      "audit_lock"  "Analyse: Speziell gesperrte Konten in /etc/shadow anzeigen"                   "$s_lock" \
+      3>&1 1>&2 2>&3) || {
+        warn "AUTH-Auswahl abgebrochen."
+        return 0
+      }
+
+    local -a auth_sel=() tok
+    for tok in $raw; do
+      tok="${tok#\"}"
+      tok="${tok%\"}"
+      [[ -n "$tok" ]] && auth_sel+=("$tok")
+    done
+
+    local item
+    for item in "${auth_sel[@]}"; do
+      case "$item" in
+        login_defs)
+          if ask "In $LD PASS_MAX_DAYS=365, PASS_MIN_DAYS=1, SHA_CRYPT_MIN/MAX_ROUNDS=65536/100000 setzen?" n; then
+            backup "$LD"
+            set_kv "$LD" PASS_MAX_DAYS 365
+            set_kv "$LD" PASS_MIN_DAYS 1
+            set_kv "$LD" SHA_CRYPT_MIN_ROUNDS 65536
+            set_kv "$LD" SHA_CRYPT_MAX_ROUNDS 100000
+          fi
+          ;;
+        pwquality)
+          if is_installed libpam-passwdqc || is_installed libpam-pwquality; then
+            ok "PAM-Passwortstärke-Modul ist bereits installiert"
+          else
+            ask "libpam-pwquality installieren?" n && pkg_install libpam-pwquality
+          fi
+          ;;
+        audit_exp)
+          info "AUTH-9282: Konten mit Passwort ohne Ablaufdatum:"
+          awk -F: '$2 ~ /^\$/ {print $1}' /etc/shadow | while read -r u; do
+            chage -l "$u" 2>/dev/null | grep -q 'Account expires.*never' && printf "        - %s\n" "$u"
+          done
+          ;;
+        audit_lock)
+          info "AUTH-9284: Speziell gesperrte Konten in /etc/shadow:"
+          awk -F: '$2 ~ /^[!*]/ && $2 != "*" && $2 != "!*" && $2 != "!" {print "        - "$1}' /etc/shadow
+          ;;
+      esac
+    done
+  else
+    if ask "1) /etc/login.defs (PASS_MAX_DAYS=365, PASS_MIN_DAYS=1, SHA_ROUNDS) anpassen?" n; then
       backup "$LD"
       set_kv "$LD" PASS_MAX_DAYS 365
       set_kv "$LD" PASS_MIN_DAYS 1
       set_kv "$LD" SHA_CRYPT_MIN_ROUNDS 65536
       set_kv "$LD" SHA_CRYPT_MAX_ROUNDS 100000
     fi
-  else
-    ok "PASS_MAX_DAYS=365 und PASS_MIN_DAYS=1 sind bereits gesetzt"
+    if ask "2) libpam-pwquality installieren?" n; then
+      pkg_install libpam-pwquality
+    fi
+    if ask "3) Konten ohne Ablaufdatum (AUTH-9282) auflisten?" n; then
+      awk -F: '$2 ~ /^\$/ {print $1}' /etc/shadow | while read -r u; do
+        chage -l "$u" 2>/dev/null | grep -q 'Account expires.*never' && printf "        - %s\n" "$u"
+      done
+    fi
+    if ask "4) Speziell gesperrte Konten (AUTH-9284) auflisten?" n; then
+      awk -F: '$2 ~ /^[!*]/ && $2 != "*" && $2 != "!*" && $2 != "!" {print "        - "$1}' /etc/shadow
+    fi
   fi
-
-  if is_installed libpam-passwdqc || is_installed libpam-pwquality; then
-    ok "AUTH-9262: PAM-Passwortstärke-Modul vorhanden"
-  else
-    bad "AUTH-9262: Kein PAM-Passwortstärke-Modul installiert"
-    warn "Prüft künftige Passwortänderungen auf Komplexität/Länge."
-    ask "libpam-pwquality installieren?" y && pkg_install libpam-pwquality
-  fi
-
-  info "AUTH-9282 (Analyse): Menschliche/Gehashte Accounts mit 'Account expires: never':"
-  awk -F: '$2 ~ /^\$/ {print $1}' /etc/shadow | while read -r u; do
-    chage -l "$u" 2>/dev/null | grep -q 'Account expires.*never' && printf "        - %s\n" "$u"
-  done
-  info "AUTH-9284 (Analyse): Speziell gesperrte Accounts in /etc/shadow:"
-  awk -F: '$2 ~ /^[!*]/ && $2 != "*" && $2 != "!*" && $2 != "!" {print "        - "$1}' /etc/shadow
 }
 
 mod_fs_swap() {
   head_ "Dateisystem-Layout & Swappiness (FILE-6310, FILE-6394)"
   if findmnt -n /home >/dev/null 2>&1 && [[ "$(findmnt -n -o TARGET --target /home)" == "/home" ]]; then
-    ok "FILE-6310: /home hat einen eigenen Mountpoint"
+    ok "FILE-6310: /home ist eigener Mountpoint"
   else
-    warn "FILE-6310: /home liegt auf dem Root-Dateisystem (nur manuell durch Partitionierung/Mount änderbar)."
+    warn "FILE-6310: /home liegt auf dem Root-FS (nur manuell durch Partitionierung änderbar)."
   fi
 
   local sw
   sw="$(sysctl -n vm.swappiness 2>/dev/null || echo "N/A")"
   if [[ "$sw" == "0" ]]; then
-    bad "FILE-6394: vm.swappiness=0 erhöht das Risiko für abrupte OOM-Kills"
-    if ask "vm.swappiness=1 persistent in /etc/sysctl.d/99-swappiness.conf setzen?" y; then
+    bad "FILE-6394: vm.swappiness=0"
+    if ask "vm.swappiness=1 persistent in /etc/sysctl.d/99-swappiness.conf setzen?" n; then
       echo "vm.swappiness = 1" | write_file /etc/sysctl.d/99-swappiness.conf
       run sysctl -w vm.swappiness=1
     fi
@@ -514,43 +575,23 @@ mod_fs_swap() {
 
 mod_kernel_modules() {
   head_ "Kernel-Module sperren (USB-1000, STRG-1846, NETW-3200)"
-  info "Blacklisted ungenutzte Storage-, FireWire- oder Netzwerkprotokoll-Module über /etc/modprobe.d/."
   local m
-  for m in usb-storage; do
-    modinfo "$m" >/dev/null 2>&1 || continue
-    [[ -f "/etc/modprobe.d/99-hardening-$m.conf" ]] && { ok "$m bereits gesperrt"; continue; }
-    mod_in_use "$m" && warn "USB-1000: $m ist AKTIV in Benutzung!" || info "USB-1000: $m aktuell nicht in Benutzung"
-    warn "Sperrt USB-Massenspeicher (Sticks/externe Festplatten); Tastatur und Maus funktionieren weiter."
-    ask "Modul '$m' sperren?" n && blacklist_mod "$m"
-  done
-
-  for m in firewire-ohci firewire-sbp2; do
-    modinfo "$m" >/dev/null 2>&1 || continue
-    [[ -f "/etc/modprobe.d/99-hardening-$m.conf" ]] && { ok "$m bereits gesperrt"; continue; }
-    mod_in_use "$m" && warn "STRG-1846: $m ist AKTIV in Benutzung!"
-    ask "FireWire-Modul '$m' sperren?" y && blacklist_mod "$m"
-  done
-
-  for m in dccp sctp rds tipc; do
+  for m in usb-storage firewire-ohci firewire-sbp2 dccp sctp rds tipc; do
     modinfo "$m" >/dev/null 2>&1 || continue
     [[ -f "/etc/modprobe.d/99-hardening-$m.conf" ]] && { ok "$m bereits gesperrt"; continue; }
     if mod_in_use "$m" || ss -a 2>/dev/null | grep -qi "$m"; then
-      warn "NETW-3200: Protokoll '$m' wird aktuell genutzt — wird übersprungen."
+      warn "$m ist aktiv in Benutzung — übersprungen."
       continue
     fi
-    ask "Netzwerkprotokoll-Modul '$m' sperren?" y && blacklist_mod "$m"
+    ask "Modul '$m' in /etc/modprobe.d sperren?" n && blacklist_mod "$m"
   done
 }
 
 mod_dns_fw() {
   head_ "DNS-Domain & Firewall-Analyse (NAME-4028, FIRE-4513)"
-  local dom fqdn
-  dom="$(hostname -d 2>/dev/null || true)"
-  fqdn="$(hostname -f 2>/dev/null || true)"
-  info "hostname -d = '${dom:-<leer>}'  |  hostname -f = '${fqdn:-<leer>}'"
-  [[ -z "$dom" ]] && warn "NAME-4028: Keine DNS-Domain gesetzt (/etc/hosts und /etc/hostname bei Bedarf prüfen)."
+  info "hostname -d = '$(hostname -d 2>/dev/null || true)'  |  hostname -f = '$(hostname -f 2>/dev/null || true)'"
   if command -v iptables >/dev/null 2>&1; then
-    info "FIRE-4513: iptables-Regeln mit 0 Paketen/Bytes (erste 25 Zeilen zur Prüfung):"
+    info "iptables-Regeln mit 0 Paketen (erste 25):"
     iptables -L -n -v -x 2>/dev/null | awk '$1==0 && $2==0 && $1 ~ /^[0-9]+$/ {print "        "$0}' | head -25
   fi
 }
@@ -558,19 +599,12 @@ mod_dns_fw() {
 mod_apache() {
   head_ "Apache Webserver-Hardening (HTTP-6640, HTTP-6643)"
   if ! is_installed apache2; then
-    info "Apache2 ist nicht installiert."
+    info "Apache2 nicht installiert."
     return 0
   fi
-  pkg_item HTTP-6640 "mod_evasive (Rate-Limiting / DoS-Abwehr)" libapache2-mod-evasive n \
-    "Kann hinter Reverse-Proxies, NAT oder CDNs legitime Clients sperren, wenn viele Requests von einer IP kommen."
-  pkg_item HTTP-6643 "ModSecurity WAF (startet im DetectionOnly-Modus)" libapache2-mod-security2 y \
-    "Loggt zunächst nur im DetectionOnly-Modus, ohne Traffic hart zu blocken."
-
-  if is_installed libapache2-mod-security2 && [[ ! -f /etc/modsecurity/modsecurity.conf ]] && \
-     [[ -f /etc/modsecurity/modsecurity.conf-recommended ]]; then
-    ask "modsecurity.conf aus modsecurity.conf-recommended anlegen?" y && \
-      run cp /etc/modsecurity/modsecurity.conf-recommended /etc/modsecurity/modsecurity.conf
-  fi
+  pkg_item HTTP-6640 "mod_evasive" libapache2-mod-evasive n \
+    "Kann hinter Proxies/NAT/CDN legitime Clients sperren."
+  pkg_item HTTP-6643 "ModSecurity (DetectionOnly)" libapache2-mod-security2 n
   (( DRY )) || { apache2ctl configtest 2>&1 | tail -n 3 | sed 's/^/        /'; }
 }
 
@@ -579,36 +613,32 @@ mod_ssh() {
   local SSHD_MAIN="/etc/ssh/sshd_config"
   local DROP="/etc/ssh/sshd_config.d/00-lynis-hardening.conf"
   if [[ ! -f "$SSHD_MAIN" ]] || ! command -v sshd >/dev/null 2>&1; then
-    info "Kein OpenSSH-Server gefunden."
+    info "Kein sshd installiert."
     return 0
   fi
   if ! grep -Eq '^\s*Include\s+/etc/ssh/sshd_config.d/\*\.conf' "$SSHD_MAIN"; then
-    warn "Keine 'Include /etc/ssh/sshd_config.d/*.conf'-Direktive in $SSHD_MAIN gefunden."
+    warn "Kein 'Include /etc/ssh/sshd_config.d/*.conf' in $SSHD_MAIN gefunden."
     return 0
   fi
 
-  eff() { sshd -T 2>/dev/null | grep -i "^$1 " | awk '{print $2}'; }
-  info "Effektive Werte: LogLevel=$(eff loglevel), MaxAuthTries=$(eff maxauthtries), ClientAliveCountMax=$(eff clientalivecountmax), TCPKeepAlive=$(eff tcpkeepalive), MaxSessions=$(eff maxsessions), AllowTcpForwarding=$(eff allowtcpforwarding), Port=$(eff port)"
-
   local -a OPTS=()
-  if ask "Basis-Gruppe setzen: LogLevel VERBOSE, MaxAuthTries 3, ClientAliveCountMax 2, TCPKeepAlive no?" y; then
+  if ask "99-%-sichere SSH-Basis setzen: LogLevel VERBOSE, MaxAuthTries 3, ClientAliveCountMax 2, TCPKeepAlive no?" y; then
     OPTS+=("LogLevel VERBOSE" "MaxAuthTries 3" "ClientAliveCountMax 2" "TCPKeepAlive no")
-    warn "Bei vielen SSH-Keys im Agent ggf. clientseitig 'IdentitiesOnly yes' nutzen."
   fi
-  ask "MaxSessions 2 setzen (kann SSH-Multiplexing oder parallele Sessions stören)?" n && OPTS+=("MaxSessions 2")
-  ask "AllowTcpForwarding no setzen (deaktiviert SSH-Port-Forwards / ProxyJump)?" n && OPTS+=("AllowTcpForwarding no")
+  ask "MaxSessions 2 setzen (kann Multiplexing/Ansible stören)?" n && OPTS+=("MaxSessions 2")
+  ask "AllowTcpForwarding no setzen (bricht SSH-Tunnel/Port-Forwards/ProxyJump)?" n && OPTS+=("AllowTcpForwarding no")
 
   if (( ${#OPTS[@]} > 0 )); then
     printf '%s\n' "${OPTS[@]}" | write_file "$DROP"
     if (( ! DRY )); then
       if sshd -t 2>/tmp/sshd_err; then
-        ok "Konfigurationstest 'sshd -t' erfolgreich"
-        if ask "SSH-Dienst jetzt neu laden (bestehende Sitzungen bleiben aktiv)?" y; then
+        ok "sshd -t erfolgreich"
+        if ask "SSH-Dienst jetzt neu laden?" y; then
           systemctl reload ssh 2>/dev/null || systemctl reload sshd
-          warn "Bitte vor dem Schließen der aktuellen Session einen neuen Login testen!"
+          warn "Vor dem Schließen dieser Session unbedingt einen neuen SSH-Login testen!"
         fi
       else
-        bad "sshd -t fehlgeschlagen — Rollback von $DROP: $(cat /tmp/sshd_err)"
+        bad "sshd -t fehlgeschlagen — Rollback: $(cat /tmp/sshd_err)"
         rm -f "$DROP"
       fi
     fi
@@ -618,72 +648,38 @@ mod_ssh() {
 mod_php() {
   head_ "PHP-Hardening (PHP-2376)"
   local -a PHPDIRS=(/etc/php/*/apache2/conf.d /etc/php/*/fpm/conf.d)
-  if (( ${#PHPDIRS[@]} == 0 )); then
-    info "Keine Apache/FPM-PHP-Konfigurationsverzeichnisse gefunden."
-    return 0
-  fi
-  warn "'allow_url_fopen = Off' kann Web-Updater, Remote-Feeds oder bestimmte Plugins/Apps beeinträchtigen."
-  if ask "allow_url_fopen = Off in 99-hardening-urlfopen.ini für Web/FPM setzen?" n; then
+  (( ${#PHPDIRS[@]} > 0 )) || { info "Keine Web-PHP-Konfiguration gefunden."; return 0; }
+  warn "allow_url_fopen = Off kann Web-Updater/Plugins stören."
+  if ask "allow_url_fopen = Off für Web/FPM setzen?" n; then
     local d
     for d in "${PHPDIRS[@]}"; do
-      [[ -f "$d/99-hardening-urlfopen.ini" ]] && { ok "Bereits vorhanden in $d"; continue; }
+      [[ -f "$d/99-hardening-urlfopen.ini" ]] && continue
       echo "allow_url_fopen = Off" | write_file "$d/99-hardening-urlfopen.ini"
     done
-    info "Danach ggf. PHP-FPM bzw. Apache neu laden."
   fi
 }
 
 mod_logging_banner_acct() {
-  head_ "Logging, Login-Banner & Accounting (LOGG-2154, BANN-*, ACCT-*)"
-  info "LOGG-2154: Für zentrales Remote-Logging Zielserver in /etc/rsyslog.d/ eintragen (z. B. '*.* @@loghost:514')."
-  local BANNER=$'*** Zugriff nur für autorisierte Benutzer. ***\nAlle Aktivitäten können protokolliert werden. Unbefugter Zugriff ist untersagt\nund kann rechtlich verfolgt werden.\nAuthorized use only. Activity may be monitored and reported.\n'
-  local f
-  for f in /etc/issue /etc/issue.net; do
-    if grep -qiE 'unbefugt|unauthori|authorized' "$f" 2>/dev/null; then
-      ok "Banner in $f bereits vorhanden"
-    else
-      bad "Kein Banner in $f gefunden"
-      if ask "Warnbanner an $f anhängen?" y; then
-        if (( DRY )); then
-          printf "     ${D}(dry-run) Banner an %s anhängen${N}\n" "$f"
-        else
-          backup "$f"
-          printf '\n%s' "$BANNER" >> "$f"
-          log "APPEND BANNER: $f"
-        fi
-      fi
-    fi
-  done
-
+  head_ "Logging & Accounting (LOGG-2154, ACCT-*)"
+  info "LOGG-2154: Remote-Logging bei Bedarf in /etc/rsyslog.d/ konfigurieren."
   pkg_item ACCT-9622 "Process Accounting (acct)" acct y
   if is_installed sysstat; then
     if grep -q '^ENABLED="true"' /etc/default/sysstat 2>/dev/null; then
-      ok "ACCT-9626: sysstat ist bereits aktiviert"
-    else
-      bad "ACCT-9626: sysstat installiert, aber in /etc/default/sysstat deaktiviert"
-      if ask "sysstat aktivieren und starten?" y; then
-        backup /etc/default/sysstat
-        run sed -i 's/^ENABLED=.*/ENABLED="true"/' /etc/default/sysstat
-        run systemctl enable --now sysstat
-      fi
+      ok "ACCT-9626: sysstat bereits aktiv"
+    elif ask "ACCT-9626: sysstat aktivieren?" y; then
+      backup /etc/default/sysstat
+      run sed -i 's/^ENABLED=.*/ENABLED="true"/' /etc/default/sysstat
+      run systemctl enable --now sysstat
     fi
-  else
-    bad "ACCT-9626: sysstat fehlt"
-    if ask "sysstat installieren und aktivieren?" y; then
-      pkg_install sysstat
-      (( DRY )) || {
-        sed -i 's/^ENABLED=.*/ENABLED="true"/' /etc/default/sysstat
-        systemctl enable --now sysstat
-      }
-    fi
+  elif ask "ACCT-9626: sysstat installieren und aktivieren?" y; then
+    pkg_install sysstat
+    (( DRY )) || { sed -i 's/^ENABLED=.*/ENABLED="true"/' /etc/default/sysstat; systemctl enable --now sysstat; }
   fi
-  pkg_item ACCT-9628 "Linux Audit Daemon (auditd)" auditd y \
-    "Schreibt Audit-Logs nach /var/log/audit — Speicherplatz im Blick behalten."
+  pkg_item ACCT-9628 "Linux Audit Daemon (auditd)" audit y
 }
 
 mod_certs() {
   head_ "Lokale Zertifikate prüfen (CRYP-7902)"
-  info "Prüft Zertifikate auf Ablauf innerhalb der nächsten 30 Tage (2.592.000 Sekunden):"
   local FOUND=0 c
   while IFS= read -r c; do
     openssl x509 -in "$c" -noout >/dev/null 2>&1 || continue
@@ -698,30 +694,27 @@ mod_certs() {
 }
 
 mod_integrity_malware() {
-  head_ "Datei-Integrität & Malware-Scanner (FINT-4350, HRDN-7230)"
-  pkg_item FINT-4350 "AIDE (File Integrity Checker)" aide y \
-    "Installiert AIDE; Initialisierung der Baseline ('aideinit') erfolgt separat."
+  head_ "Integrität & Malware-Scanner (FINT-4350, HRDN-7230)"
+  pkg_item FINT-4350 "AIDE (File Integrity)" aide y "Initialisierung ('aideinit') erfolgt separat."
   if is_installed rkhunter || is_installed chkrootkit; then
     ok "HRDN-7230: Malware-/Rootkit-Scanner vorhanden"
   else
-    bad "HRDN-7230: Kein Malware-/Rootkit-Scanner installiert"
-    ask "rkhunter installieren?" y && pkg_install rkhunter
+    ask "HRDN-7230: rkhunter installieren?" y && pkg_install rkhunter
   fi
 }
 
 mod_manual_hints() {
   head_ "Manuelle Lynis-Auswertung (FILE-7524, KRNL-6000)"
-  info "FILE-7524 (Dateirechte):  grep -i 'permission' /var/log/lynis.log"
-  info "KRNL-6000 (Sysctl-Abweichungen): grep -i 'sysctl' /var/log/lynis.log | grep -i 'different'"
+  info "FILE-7524:  grep -i 'permission' /var/log/lynis.log"
+  info "KRNL-6000:  grep -i 'sysctl' /var/log/lynis.log | grep -i 'different'"
   if [[ -f /var/log/lynis.log ]]; then
-    info "Letzte abweichende Sysctl-Einträge aus /var/log/lynis.log:"
     grep -i 'sysctl' /var/log/lynis.log 2>/dev/null | grep -iE 'different|found' | tail -n 10 | sed 's/^/        /'
   fi
 }
 
 mod_compiler() {
   head_ "Compiler-Zugriff einschränken (HRDN-7222)"
-  warn "Entfernt Lese-/Ausführrechte für 'others' auf Compiler/Assembler. Kann Builds unprivilegierter Nutzer blockieren."
+  warn "Entfernt Rechte für 'others' auf Compiler/Assembler — kann Nutzer-Builds blockieren."
   if ask "Compiler-Rechte für 'others' (chmod o-rx) einschränken?" n; then
     local c p
     for c in gcc g++ cc c++ as; do
@@ -730,47 +723,44 @@ mod_compiler() {
       step "chmod o-rx $p"
       run chmod o-rx "$p"
     done
-    info "Rückgängig machbar mit: chmod o+rx <pfad>"
   fi
 }
 
 # ------------------------------------------------------------------------------
-#  Gruppierte Modul-Registry
-#  Format: "KEY|GRUPPE|TITEL_KURZ|BESCHREIBUNG_LANG|DEFAULT_IF_PENDING(ON/OFF)|CHECK_FN|RUN_FN"
+#  Gruppierte Modul-Registry (nur 99-%-server-sichere Punkte default ON)
+#  Format: "KEY|GRUPPE|TITEL|BESCHREIBUNG|DEFAULT_IF_PENDING(ON/OFF)|CHECK_FN|RUN_FN"
 # ------------------------------------------------------------------------------
 MODULES=(
-  "packages|1. SYSTEM & PAKETE|Basis-Pakete (DEB/PKGS)|libpam-tmpdir, apt-listchanges, debsums, apt-show-versions, apt-listbugs|ON|check_pending_packages|mod_packages"
-  "unattended|1. SYSTEM & PAKETE|Automatische Sicherheitsupdates (PKGS-7420)|unattended-upgrades für automatische Sicherheitsupdates ohne Reboot|ON|check_pending_unattended|mod_unattended"
-  "fsswap|1. SYSTEM & PAKETE|Dateisystem & Swappiness (FILE-6310/6394)|Prüft /home-Mount und behebt vm.swappiness=0 (OOM-Risiko)|ON|check_pending_fs_swap|mod_fs_swap"
+  "unattended|1. SYSTEM & UPDATES|Automatische Sicherheitsupdates (PKGS-7420)|Nur Sicherheitsupdates ohne automatischen Reboot|ON|check_pending_unattended|mod_unattended"
+  "packages|1. SYSTEM & UPDATES|Optionale Basis-Pakete (DEB/PKGS)|libpam-tmpdir, apt-listchanges, debsums, apt-show-versions, apt-listbugs|OFF|check_pending_packages|mod_packages"
+  "fsswap|1. SYSTEM & UPDATES|Dateisystem & Swappiness (FILE-6310/6394)|Prüft /home-Mount und vm.swappiness|OFF|check_pending_fs_swap|mod_fs_swap"
 
-  "sysctl5|2. KERNEL & MODUL-HÄRTUNG|Top 5 Low-Risk High-Impact Sysctl (KRNL-6000)|kptr_restrict=2, ldisc_autoload=0, bpf_jit_harden=2, protected_fifos=2, send_redirects=0|ON|check_pending_sysctl_top5|mod_sysctl_top5"
-  "kmods|2. KERNEL & MODUL-HÄRTUNG|Ungenutzte Kernel-Module sperren|Blacklisten von usb-storage, FireWire oder ungenutzten Netzwerkprotokollen|OFF|check_pending_kernel_modules|mod_kernel_modules"
-  "boot|2. KERNEL & MODUL-HÄRTUNG|Bootloader & Systemd-Analyse (BOOT-*)|Prüft GRUB-Passwort-Status, Default-Target und Systemd-Security-Scores|ON|check_pending_boot_services|mod_boot_services"
+  "sysctl5|2. KERNEL & HÄRTUNG|Top 5 Low-Risk High-Impact Sysctl (KRNL-6000)|kptr_restrict=2, ldisc_autoload=0, bpf_jit_harden=2, protected_fifos=2, send_redirects=0|ON|check_pending_sysctl_top5|mod_sysctl_top5"
+  "kmods|2. KERNEL & HÄRTUNG|Kernel-Module sperren|Blacklisten von Storage-, FireWire- oder Netzwerkprotokoll-Modulen|OFF|check_pending_kernel_modules|mod_kernel_modules"
+  "boot|2. KERNEL & HÄRTUNG|Bootloader & Systemd-Analyse (BOOT-*)|GRUB-Status und Systemd-Security-Scores (nur Analyse)|OFF|check_pending_boot_services|mod_boot_services"
 
-  "auth|3. AUTH & ZUGRIFF|Passwort-Richtlinien, PAM & Accounts (AUTH-*)|PASS_MAX_DAYS/MIN_DAYS/ROUNDS, libpam-pwquality sowie Konto-Analyse|ON|check_pending_auth|mod_auth"
-  "ssh|3. AUTH & ZUGRIFF|SSH-Hardening mit sshd -t Test (SSH-7408)|Drop-in unter /etc/ssh/sshd_config.d/00-lynis-hardening.conf mit Syntax-Check|ON|check_pending_ssh|mod_ssh"
-  "compiler|3. AUTH & ZUGRIFF|Compiler für 'others' sperren (HRDN-7222)|Beschränkt gcc/g++/cc/c++/as per chmod o-rx auf root|OFF|check_pending_compiler|mod_compiler"
+  "ssh|3. ZUGRIFF & AUTH|SSH-Basis-Hardening (SSH-7408)|LogLevel VERBOSE, MaxAuthTries 3, ClientAliveCountMax 2, TCPKeepAlive no mit sshd -t|ON|check_pending_ssh|mod_ssh"
+  "auth|3. ZUGRIFF & AUTH|Auth & Konten fein wählen (AUTH-*)|Einzelauswahl für login.defs, pwquality und Konto-Analyse|OFF|check_pending_auth|mod_auth"
+  "compiler|3. ZUGRIFF & AUTH|Compiler für 'others' sperren (HRDN-7222)|chmod o-rx auf gcc/g++/cc/c++/as|OFF|check_pending_compiler|mod_compiler"
 
-  "dnsfw|4. NETZWERK, WEB & DIENSTE|DNS-Domain & Firewall-Analyse (NAME/FIRE)|Prüft Domain/FQDN und listet iptables-Regeln mit 0 Treffern|ON|check_pending_dns_fw|mod_dns_fw"
-  "apache|4. NETZWERK, WEB & DIENSTE|Apache-Hardening (HTTP-6640/6643)|mod_evasive und ModSecurity (DetectionOnly) + configtest|OFF|check_pending_apache|mod_apache"
-  "php|4. NETZWERK, WEB & DIENSTE|PHP allow_url_fopen=Off (PHP-2376)|Setzt allow_url_fopen=Off in Apache/FPM conf.d (nur bei installiertem PHP)|OFF|check_pending_php|mod_php"
+  "dnsfw|4. NETZWERK & WEB|DNS- & Firewall-Analyse (NAME/FIRE)|Domain/FQDN und iptables-Regeln mit 0 Treffern|OFF|check_pending_dns_fw|mod_dns_fw"
+  "apache|4. NETZWERK & WEB|Apache-Hardening (HTTP-6640/6643)|mod_evasive und ModSecurity|OFF|check_pending_apache|mod_apache"
+  "php|4. NETZWERK & WEB|PHP allow_url_fopen=Off (PHP-2376)|Setzt allow_url_fopen=Off für Apache/FPM|OFF|check_pending_php|mod_php"
 
-  "acct|5. LOGGING, AUDIT & KONTROLLE|Banner, acct, sysstat & auditd (BANN/ACCT)|Login-Banner (/etc/issue*), Process Accounting, sysstat und auditd|ON|check_pending_logging_banner_acct|mod_logging_banner_acct"
-  "certs|5. LOGGING, AUDIT & KONTROLLE|Lokale Zertifikate prüfen (CRYP-7902)|Prüft lokale Zertifikate auf Ablauf innerhalb von 30 Tagen|ON|check_pending_certs|mod_certs"
-  "malware|5. LOGGING, AUDIT & KONTROLLE|Integrität & Malware-Scanner (FINT/HRDN)|AIDE und rkhunter/chkrootkit prüfen bzw. installieren|ON|check_pending_integrity_malware|mod_integrity_malware"
-  "hints|5. LOGGING, AUDIT & KONTROLLE|Manuelle Lynis-Log-Hinweise (FILE/KRNL)|Zeigt gezielte Suchbefehle und Auszüge aus /var/log/lynis.log|ON|check_pending_manual_hints|mod_manual_hints"
+  "acct|5. LOGGING & AUDIT|Accounting & Audit (ACCT-*)|acct, sysstat und auditd|ON|check_pending_logging_banner_acct|mod_logging_banner_acct"
+  "certs|5. LOGGING & AUDIT|Lokale Zertifikate prüfen (CRYP-7902)|Prüft lokale Zertifikate auf Ablauf innerhalb von 30 Tagen|ON|check_pending_certs|mod_certs"
+  "malware|5. LOGGING & AUDIT|Integrität & Malware-Scanner (FINT/HRDN)|AIDE und rkhunter/chkrootkit|ON|check_pending_integrity_malware|mod_integrity_malware"
+  "hints|5. LOGGING & AUDIT|Manuelle Lynis-Log-Hinweise (FILE/KRNL)|Zeigt Suchbefehle und Auszüge aus /var/log/lynis.log|ON|check_pending_manual_hints|mod_manual_hints"
 )
 
-# Ermittelt nur offene Module und berechnet deren Default-Status
 AVAILABLE_MODULES=()
 collect_open_modules() {
   AVAILABLE_MODULES=()
-  local entry key grp title desc def_pend chk_fn run_fn eff_state
+  local entry key grp title desc def_pend chk_fn run_fn
   for entry in "${MODULES[@]}"; do
     IFS='|' read -r key grp title desc def_pend chk_fn run_fn <<< "$entry"
     if "$chk_fn"; then
-      eff_state="$def_pend"
-      AVAILABLE_MODULES+=("$key|$grp|$title|$desc|$eff_state|$chk_fn|$run_fn")
+      AVAILABLE_MODULES+=("$key|$grp|$title|$desc|$def_pend|$chk_fn|$run_fn")
     fi
   done
 }
@@ -785,14 +775,14 @@ select_modules() {
   if (( HAS_WHIPTAIL )); then
     local -a wt_items=()
     local wt_h wt_w wt_list_h desc_w
-    wt_h=$(( TERM_LINES - 5 ))
+    wt_h=$(( TERM_LINES - 4 ))
     wt_w=$(( TERM_COLS - 4 ))
     (( wt_h < 14 )) && wt_h=14
-    (( wt_w < 76 )) && wt_w=76
-    wt_list_h=$(( wt_h - 9 ))
-    (( wt_list_h < 5 )) && wt_list_h=5
-    desc_w=$(( wt_w - 34 ))
-    (( desc_w < 36 )) && desc_w=36
+    (( wt_w < 78 )) && wt_w=78
+    wt_list_h=$(( wt_h - 8 ))
+    (( wt_list_h < 6 )) && wt_list_h=6
+    desc_w=$(( wt_w - 28 ))
+    (( desc_w < 40 )) && desc_w=40
 
     local entry key grp title desc eff_state chk_fn run_fn label_full
     for entry in "${AVAILABLE_MODULES[@]}"; do
@@ -807,7 +797,7 @@ select_modules() {
     local raw
     raw=$(whiptail \
       --title "Lynis-Hardening — Nur offene Punkte (${#AVAILABLE_MODULES[@]} verfügbar)" \
-      --checklist "Bereits erledigte Punkte sind ausgeblendet. Nur unkritische offene Punkte sind voraktiviert.\n[Leertaste] = Umschalten  |  [Pfeiltasten] = Navigieren  |  [Enter] = Starten" \
+      --checklist "Bereits erledigte Punkte sind ausgeblendet. Nur 99-%-server-sichere Punkte sind voraktiviert.\n[Leertaste] = Umschalten  |  [Pfeiltasten] = Navigieren  |  [Enter] = Starten" \
       "$wt_h" "$wt_w" "$wt_list_h" \
       "${wt_items[@]}" \
       3>&1 1>&2 2>&3) || {
@@ -815,7 +805,6 @@ select_modules() {
         exit 0
       }
 
-    # Sicheres Parsen der von whiptail zurückgegebenen "key1" "key2" Strings ohne eval
     local token
     for token in $raw; do
       token="${token#\"}"
@@ -843,9 +832,6 @@ select_modules() {
   SELECTED_KEYS=("${chosen[@]}")
 }
 
-# ------------------------------------------------------------------------------
-#  Hauptprogramm
-# ------------------------------------------------------------------------------
 main() {
   banner
   step "Prüfe aktuellen Systemzustand und blende bereits erledigte Punkte aus..."
@@ -857,7 +843,7 @@ main() {
 
   if (( open_mods == 0 )); then
     hr
-    ok "Alle geprüften Härtungspunkte sind bereits erfüllt. Nichts zu tun!"
+    ok "Alle geprüften Punkte sind bereits erfüllt."
     exit 0
   fi
 
@@ -889,8 +875,8 @@ main() {
   done
 
   head_ "Fertig"
-  ok "Backups gespeichert unter: $BK"
-  ok "Protokoll geschrieben nach: $LOG"
+  ok "Backups: $BK"
+  ok "Log:     $LOG"
   info "Nächster Schritt: 'lynis audit system' erneut ausführen und Ergebnisse vergleichen."
   (( DRY )) && warn "DRY-RUN beendet — es wurden keine Systemänderungen vorgenommen."
 }
