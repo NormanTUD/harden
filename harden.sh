@@ -45,6 +45,10 @@ SYSCTL_FILE="/etc/sysctl.d/99-zz-lynis-hardening.conf"
 SSH_MAIN="/etc/ssh/sshd_config"
 SSH_DROP="/etc/ssh/sshd_config.d/00-lynis-hardening.conf"
 mkdir -p "$BK"
+TMP_DIR="$(mktemp -d /tmp/harden.XXXXXX 2>/dev/null || echo "/tmp/harden-$$")"
+mkdir -p "$TMP_DIR"
+cleanup_tmp() { [[ -n "${TMP_DIR:-}" && -d "$TMP_DIR" ]] && rm -rf "$TMP_DIR"; }
+trap cleanup_tmp EXIT INT TERM
 export DEBIAN_FRONTEND=noninteractive
 
 TERM_COLS="$(tput cols 2>/dev/null || echo 120)"
@@ -1570,6 +1574,7 @@ show_diagnostics() {
 #  Auswahl (TUI oder Text — gleiche Semantik, nur eine Eingabe)
 # ------------------------------------------------------------------------------
 declare -a SELECTED_KEYS=()
+declare -A PRESELECT=()
 
 text_select() {
   local -a pending=("$@")
@@ -1655,22 +1660,25 @@ select_modules() {
     wt_list_h=$(( wt_h - 9 )); (( wt_list_h < 6 )) && wt_list_h=6
     desc_w=$(( wt_w - 18 )); (( desc_w < 46 )) && desc_w=46
 
+    local st
     for id in "${pending[@]}"; do
       num="${M_GROUP[$id]%%.*}"
       label="[$num] ${M_TITLE[$id]} — ${DETAIL[$id]}"
       if (( ${#label} > desc_w )); then
         label="${label:0:$((desc_w - 1))}…"
       fi
-      wt_items+=("$id" "$label" "${M_DEFAULT[$id]}")
+      st="${M_DEFAULT[$id]}"
+      if [[ -v PRESELECT[$id] ]]; then st="${PRESELECT[$id]}"; fi
+      wt_items+=("$id" "$label" "$st")
     done
 
     local raw tok
-    raw=$(whiptail \
-      --title "Hardening — nur offene Punkte (${#pending[@]})" \
-      --checklist "Bereits erledigte Punkte sind ausgeblendet. ON = 99-%-sicher vorausgewählt.\n[Leertaste] = Umschalten | [Pfeiltasten] = Navigieren | [Enter] = Weiter" \
+    raw=$(tui_capture \
+      --title "Hardening — Auswahl offener Punkte (${#pending[@]})" \
+      --backtitle "harden.sh — noch NICHTS geändert" \
+      --checklist "Bereits erledigte Punkte sind ausgeblendet. ON = 99-%-sicher vorausgewählt.\n[Leertaste] = Umschalten | [Pfeiltasten] = Navigieren | [Enter] = Plan anzeigen" \
       "$wt_h" "$wt_w" "$wt_list_h" \
-      "${wt_items[@]}" \
-      3>&1 1>&2 2>&3) || {
+      "${wt_items[@]}") || {
         warn "Auswahl abgebrochen — keine Änderungen vorgenommen."
         exit 0
       }
@@ -1712,8 +1720,11 @@ compute_missing_pkgs() {
 }
 
 review_selected() {
-  head_ "GEPLANTER DURCHLAUF — Entscheidungshilfe & exakte Befehle"
-  local id line
+  local title="${1:-GEPLANTER DURCHLAUF — Entscheidungshilfe & exakte Befehle}"
+  head_ "$title"
+  info "Backup-Ziel: $BK  |  Log: $LOG  |  Dry-Run: $DRY  |  Ausgewählt: ${#SELECTED_KEYS[@]}"
+  local id line sub cmd_w=$(( TERM_COLS - 12 ))
+  (( cmd_w < 30 )) && cmd_w=30
   for id in "${SELECTED_KEYS[@]}"; do
     printf "\n  ${BOLD}${C}▸ [%s] %s${N}\n" "$id" "${M_TITLE[$id]}"
     printf "     ${D}Gruppe: %s  •  Lynis: %s  •  Pakete: %s${N}\n" \
@@ -1725,7 +1736,9 @@ review_selected() {
     wrap_field "Nicht:" "${M_WHENNOT[$id]}" "$M"
     printf "     ${B}⚙ Befehle / Konfiguration:${N}\n"
     while IFS= read -r line; do
-      printf "        ${D}%s${N}\n" "$line"
+      while IFS= read -r sub; do
+        printf "        ${D}%s${N}\n" "$sub"
+      done < <(printf '%s\n' "$line" | fold -s -w "$cmd_w")
     done < <(printf '%b\n' "${M_CMD[$id]}")
   done
 
@@ -1772,20 +1785,127 @@ apply_selected() {
 }
 
 # ------------------------------------------------------------------------------
-#  Hauptablauf
+#  TUI (whiptail) — scrollbare Status-, Detail- und Plan-Ansichten
 # ------------------------------------------------------------------------------
-main() {
-  init_items
-  banner
-  step "Prüfe Systemzustand für alle ${#ITEM_ORDER[@]} Punkte..."
-  scan_items
+tui_capture() { whiptail "$@" 3>&1 1>&2 2>&3; }
+
+tui_textbox() {
+  local title="$1" file="$2"
+  local h=$(( TERM_LINES - 2 )) w=$(( TERM_COLS - 2 ))
+  (( h < 20 )) && h=20
+  (( w < 84 )) && w=84
+  whiptail --title "$title" --backtitle "harden.sh" --scrolltext \
+    --textbox "$file" "$h" "$w" || true
+}
+
+tui_msgbox() {
+  local title="$1" text="$2"
+  local h=$(( TERM_LINES - 8 )) w=$(( TERM_COLS - 8 ))
+  (( h < 12 )) && h=12
+  (( w < 70 )) && w=70
+  whiptail --title "$title" --backtitle "harden.sh" --msgbox "$text" "$h" "$w" || true
+}
+
+tui_menu_main() {
+  local h=$(( TERM_LINES - 10 )) w=$(( TERM_COLS - 6 ))
+  (( h < 12 )) && h=12
+  (( w < 72 )) && w=72
+  tui_capture --title "Hardening — Hauptmenü" --backtitle "harden.sh — noch NICHTS geändert" \
+    --menu "Was möchtest du tun?\n\nEs wird nichts ausgeführt, bevor du den kompletten Plan gesehen und bestätigt hast." \
+    "$h" "$w" 3 \
+    "select"  "Offene Punkte auswählen und Plan ansehen" \
+    "details" "Details ALLER offenen Punkte (Upside/Downside/Befehle)" \
+    "quit"    "Beenden ohne Änderung"
+}
+
+tui_confirm_plan() {
+  local h=$(( TERM_LINES - 10 )) w=$(( TERM_COLS - 8 ))
+  (( h < 14 )) && h=14
+  (( w < 72 )) && w=72
+  local msg
+  msg="Plan jetzt ausführen?\n\n"
+  msg+="Ausgewählte Punkte: ${#SELECTED_KEYS[@]}\n"
+  msg+="Fehlende Pakete: ${#MISSING_PKGS[@]} (werden gebündelt in EINEM apt-Lauf installiert)\n"
+  msg+="Backup-Ziel: $BK\n"
+  msg+="Dry-Run: $DRY\n\n"
+  msg+="Bis hierhin wurde NICHTS geändert.\nMit 'Zurück zur Auswahl' kannst du die Auswahl anpassen."
+  whiptail --title "Bestätigung — Plan ausführen?" --backtitle "harden.sh — noch NICHTS geändert" \
+    --defaultno --yes-button "Ausführen" --no-button "Zurück zur Auswahl" \
+    --yesno "$msg" "$h" "$w" 3>&1 1>&2 2>&3
+}
+
+sync_preselect() {
+  local -a pending=()
+  local id
+  for id in "${ITEM_ORDER[@]}"; do
+    [[ "${STATE[$id]}" == "pending" ]] && pending+=("$id")
+  done
+  PRESELECT=()
+  for id in "${pending[@]}"; do PRESELECT[$id]="OFF"; done
+  for id in "${SELECTED_KEYS[@]}"; do PRESELECT[$id]="ON"; done
+}
+
+render_status_plain() {
+  local file="$1" width="$2"
+  (
+    G=""; Y=""; R=""; B=""; C=""; M=""; D=""; BOLD=""; N=""
+    TERM_COLS="$width"
+    print_status
+    show_diagnostics
+    printf "\nHinweis: Mit Pfeiltasten / Bild↑ / Bild↓ scrollen, mit Enter/OK schließen.\n"
+    printf "Es wurde noch NICHTS geändert.\n"
+  ) > "$file"
+}
+
+render_plain_review() {
+  local file="$1" width="$2" title="$3"
+  shift 3
+  (
+    G=""; Y=""; R=""; B=""; C=""; M=""; D=""; BOLD=""; N=""
+    TERM_COLS="$width"
+    SELECTED_KEYS=("$@")
+    compute_missing_pkgs
+    review_selected "$title"
+    printf "\nHinweis: Mit Pfeiltasten / Bild↑ / Bild↓ scrollen, mit Enter/OK schließen.\n"
+    printf "Bis zur Bestätigung wird NICHTS verändert.\n"
+  ) > "$file"
+}
+
+render_done_plain() {
+  local file="$1" width="$2"
+  local id has_ssh=0
+  for id in "${SELECTED_KEYS[@]}"; do
+    [[ "$id" == ssh_* ]] && has_ssh=1
+  done
+  (
+    printf "FERTIG — Ausführung abgeschlossen\n"
+    printf "============================================================\n\n"
+    printf "Backup-Verzeichnis: %s\n" "$BK"
+    printf "Logdatei:           %s\n" "$LOG"
+    printf "Dry-Run:            %s\n\n" "$DRY"
+    if (( DRY )); then
+      printf "DRY-RUN aktiv: Es wurden KEINE Systemänderungen vorgenommen.\n\n"
+    else
+      printf "Die folgenden Punkte wurden verarbeitet:\n\n"
+    fi
+    for id in "${SELECTED_KEYS[@]}"; do
+      printf "  [OK] %-24s %s\n" "$id" "${M_TITLE[$id]}"
+    done
+    if (( ${#MISSING_PKGS[@]} > 0 )); then
+      printf "\nPakete (gebündelt): %s\n" "${MISSING_PKGS[*]}"
+    fi
+    if (( has_ssh )); then
+      printf "\nWICHTIG: SSH-Konfiguration wurde geändert.\n"
+      printf "Vor dem Schließen der aktuellen Session einen NEUEN SSH-Login testen!\n"
+    fi
+    printf "\nNächster Schritt: 'lynis audit system' erneut ausführen und Ergebnisse vergleichen.\n"
+  ) > "$file"
+}
+
+main_text() {
+  local pending_n="$1" id
   print_status
   show_diagnostics
-
-  local pending_n=0 id
-  for id in "${ITEM_ORDER[@]}"; do
-    [[ "${STATE[$id]}" == "pending" ]] && pending_n=$((pending_n + 1))
-  done
   if (( pending_n == 0 )); then
     hr
     ok "Alle Prüfpunkte sind bereits erledigt oder nicht anwendbar."
@@ -1815,6 +1935,88 @@ main() {
   ok "Log:     $LOG"
   info "Nächster Schritt: 'lynis audit system' erneut ausführen und Ergebnisse vergleichen."
   (( DRY )) && warn "DRY-RUN beendet — es wurden keine Systemänderungen vorgenommen."
+}
+
+main_tui() {
+  local width=$(( TERM_COLS - 4 ))
+  (( width < 76 )) && width=76
+  local pending_n=0 id
+  local -a pending=()
+  for id in "${ITEM_ORDER[@]}"; do
+    if [[ "${STATE[$id]}" == "pending" ]]; then
+      pending+=("$id")
+      pending_n=$((pending_n + 1))
+    fi
+  done
+
+  render_status_plain "$TMP_DIR/status.txt" "$width"
+  tui_textbox "Systemstatus & Analyse (${#ITEM_ORDER[@]} Punkte)" "$TMP_DIR/status.txt"
+
+  if (( pending_n == 0 )); then
+    tui_msgbox "Alles erledigt" "Alle Prüfpunkte sind bereits erledigt oder nicht anwendbar.\nEs wurde nichts geändert."
+    exit 0
+  fi
+
+  local action
+  while true; do
+    action="$(tui_menu_main)" || { warn "Beendet — keine Änderungen vorgenommen."; exit 0; }
+    case "$action" in
+      select) break ;;
+      details)
+        render_plain_review "$TMP_DIR/details.txt" "$width" "DETAILS ALLER OFFENEN PUNKTE" "${pending[@]}"
+        tui_textbox "Details aller offenen Punkte — Entscheidungshilfe" "$TMP_DIR/details.txt"
+        ;;
+      quit)
+        warn "Beendet — keine Änderungen vorgenommen."
+        exit 0
+        ;;
+    esac
+  done
+
+  while true; do
+    select_modules
+    if (( ${#SELECTED_KEYS[@]} == 0 )); then
+      tui_msgbox "Keine Auswahl" "Es wurden keine Punkte ausgewählt.\nBitte erneut auswählen oder mit Abbrechen beenden.\nEs wurde nichts geändert."
+      continue
+    fi
+    sync_preselect
+    compute_missing_pkgs
+    render_plain_review "$TMP_DIR/plan.txt" "$width" "GEPLANTER DURCHLAUF — Entscheidungshilfe & exakte Befehle" "${SELECTED_KEYS[@]}"
+    tui_textbox "Geplant (noch NICHTS geändert) — Plan & exakte Befehle" "$TMP_DIR/plan.txt"
+    if tui_confirm_plan; then
+      break
+    fi
+  done
+
+  install_missing_pkgs || true
+  apply_selected
+
+  render_done_plain "$TMP_DIR/done.txt" "$width"
+  tui_textbox "Fertig — Zusammenfassung" "$TMP_DIR/done.txt"
+  ok "Backups: $BK"
+  ok "Log:     $LOG"
+  (( DRY )) && warn "DRY-RUN beendet — es wurden keine Systemänderungen vorgenommen."
+}
+
+# ------------------------------------------------------------------------------
+#  Hauptablauf
+# ------------------------------------------------------------------------------
+main() {
+  init_items
+  banner
+  step "Prüfe Systemzustand für alle ${#ITEM_ORDER[@]} Punkte..."
+  scan_items
+
+  local pending_n=0 id
+  for id in "${ITEM_ORDER[@]}"; do
+    [[ "${STATE[$id]}" == "pending" ]] && pending_n=$((pending_n + 1))
+  done
+
+  if (( HAS_WHIPTAIL )); then
+    main_tui
+  else
+    main_text "$pending_n"
+  fi
 }
 
 main
