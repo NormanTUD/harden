@@ -44,7 +44,6 @@ LOG="/var/log/lynis-fix.log"
 mkdir -p "$BK"
 export DEBIAN_FRONTEND=noninteractive
 
-# Terminalgröße ermitteln
 TERM_COLS="$(tput cols 2>/dev/null || echo 120)"
 TERM_LINES="$(tput lines 2>/dev/null || echo 36)"
 (( TERM_COLS < 80 )) && TERM_COLS=80
@@ -68,7 +67,6 @@ D=$'\e[2m'
 BOLD=$'\e[1m'
 N=$'\e[0m'
 
-# UTF-8-sichere Wiederholung ohne tr (verhindert kaputte Multi-Byte-Zeichen)
 repeat_str() {
   local ch="$1" count="$2" out="" i
   (( count < 0 )) && count=0
@@ -78,29 +76,34 @@ repeat_str() {
   printf '%s' "$out"
 }
 
-hr()    { printf "${D}%s${N}\n" "$(repeat_str "─" "$TERM_COLS")"; }
-info()  { printf "  ${B}[INFO]${N} %s\n" "$*"; }
-ok()    { printf "  ${G}[ OK ]${N} %s\n" "$*"; }
-warn()  { printf "  ${Y}[WARN]${N} %s\n" "$*"; }
-bad()   { printf "  ${R}[FIX ]${N} %s\n" "$*"; }
-step()  { printf "  ${C}▸${N} %s\n" "$*"; }
+hr()      { printf "${D}%s${N}\n" "$(repeat_str "─" "$TERM_COLS")"; }
+info()    { printf "  ${B}[INFO]${N} %s\n" "$*"; }
+ok()      { printf "  ${G}[ OK ]${N} %s\n" "$*"; }
+warn()    { printf "  ${Y}[WARN]${N} %s\n" "$*"; }
+bad()     { printf "  ${R}[FIX ]${N} %s\n" "$*"; }
+step()    { printf "  ${C}▸${N} %s\n" "$*"; }
+upside()  { printf "     ${G}▲ Upside:${N}   %s\n" "$*"; }
+downside(){ printf "     ${Y}▼ Downside:${N} %s\n" "$*"; }
+
 head_() {
-  local pad=$(( TERM_COLS - ${#1} - 5 ))
+  local pad=$(( TERM_COLS - ${#1} - 6 ))
   (( pad < 4 )) && pad=4
-  printf "\n${BOLD}${B}═══ %s %s${N}\n" "$*" "$(repeat_str "═" "$pad")"
+  printf "\n${BOLD}${B}━━ %s %s${N}\n" "$*" "$(repeat_str "━" "$pad")"
 }
-grp_()  {
-  local pad=$(( TERM_COLS - ${#1} - 12 ))
+
+grp_() {
+  local pad=$(( TERM_COLS - ${#1} - 13 ))
   (( pad < 4 )) && pad=4
-  printf "\n${BOLD}${M}┌── GRUPPE: %s %s${N}\n" "$*" "$(repeat_str "─" "$pad")"
+  printf "\n${BOLD}${M}╭─ GRUPPE: %s %s${N}\n" "$*" "$(repeat_str "─" "$pad")"
 }
-log()   { echo "$(date '+%F %T') $*" >> "$LOG"; }
+
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
 banner() {
   clear 2>/dev/null || true
   printf "${BOLD}${C}"
   hr
-  printf "  LYNIS-HARDENING (MODULAR & ZUSTANDSBASIERT)  •  DEBIAN / UBUNTU\n"
+  printf "  LYNIS-HARDENING  •  MODULAR, ZUSTANDSBASIERT & INTERAKTIV  •  DEBIAN/UBUNTU\n"
   hr
   printf "${N}"
   info "Backup:   ${BOLD}$BK${N}"
@@ -137,7 +140,7 @@ backup() {
   cp -a "$1" "$BK$1"
 }
 
-write_file() { # write_file <pfad> (Inhalt via stdin)
+write_file() {
   local f="$1"
   if (( DRY )); then
     printf "     ${D}(dry-run) schreibe %s:${N}\n" "$f"
@@ -180,7 +183,7 @@ pkg_item() {
   ask "$pkg jetzt installieren?" "$def" && pkg_install "$pkg"
 }
 
-set_kv() { # set_kv <datei> <KEY> <WERT>
+set_kv() {
   local f="$1" k="$2" v="$3"
   if grep -Eq "^[[:space:]]*$k[[:space:]]" "$f"; then
     run sed -i -E "s|^[[:space:]]*$k[[:space:]].*|$k $v|" "$f"
@@ -208,18 +211,19 @@ mod_in_use() {
 }
 
 # ------------------------------------------------------------------------------
-#  Top-5 risikoarme High-Impact sysctl-Werte (99% Server-sicher)
+#  Top-5 risikoarme High-Impact sysctl-Werte mit Upsides & Downsides
+#  Format: "key|expected|kurzinfo|upside|downside"
 # ------------------------------------------------------------------------------
 SYSCTL_TOP5=(
-  "kernel.kptr_restrict|2|Versteckt Kernel-Speicheradressen (auch vor root). Erschwert Exploits, die Speicherlayouts auslesen."
-  "dev.tty.ldisc_autoload|0|Verhindert automatisches Nachladen von TTY-Line-Discipline-Modulen durch unprivilegierte Prozesse."
-  "net.core.bpf_jit_harden|2|Härtet den eBPF-JIT-Compiler (z. B. Constant Blinding) gegen Kernel-Exploits bei minimalem Overhead."
-  "fs.protected_fifos|2|Schützt Named Pipes (FIFOs) in geteilten Verzeichnissen (z. B. /tmp) vor Spoofing und Race-Conditions."
-  "net.ipv4.conf.all.send_redirects|0|Verbietet dem Host das Senden von ICMP-Redirect-Paketen (auf Nicht-Routern unproblematisch)."
+  "kernel.kptr_restrict|2|Versteckt Kernel-Adressen (auch vor root)|Erschwert Exploits, die Kernel-Speicherlayouts auslesen, deutlich.|Kernel-Profiling/Tracing-Tools (z. B. perf/SystemTap/manche Debug-Skripte) zeigen statt Adressen ggf. nur Nullen oder eingeschränkte Infos."
+  "dev.tty.ldisc_autoload|0|Blockt Auto-Load von TTY-Line-Disciplines|Verhindert das automatische Nachladen potenziell anfälliger TTY-Module durch unprivilegierte Prozesse.|Exotische serielle/TTY-Treiber oder spezielle Line-Disciplines werden nicht automatisch nachgeladen (lässt sich bei Bedarf gezielt laden)."
+  "net.core.bpf_jit_harden|2|Härtet den eBPF-JIT-Compiler (Constant Blinding)|Schützt den eBPF-JIT vor bestimmten Exploit-Techniken bei in der Regel minimalem Overhead.|Minimaler CPU-/JIT-Overhead bei eBPF-Programmen; extrem seltene oder ältere eBPF-Workloads könnten strengere JIT-Prüfungen spüren."
+  "fs.protected_fifos|2|Schützt FIFOs in geteilten Ordnern (/tmp)|Verhindert Spoofing und Race-Conditions bei Named Pipes in gemeinsam genutzten Verzeichnissen (z. B. /tmp).|Alte oder unsauber gebaute Skripte, die bewusst über fremde oder nicht-eigene FIFOs in /tmp kommunizieren wollen, schlagen fehl."
+  "net.ipv4.conf.all.send_redirects|0|Deaktiviert das Senden von ICMP-Redirects|Verhindert unerwünschte Routing-Hinweise im Netzwerk und reduziert unnötige ICMP-Ausgaben.|Falls das System doch als Router/Gateway für andere Hosts fungiert, erhalten Clients keine ICMP-Redirects mehr von diesem Host."
 )
 
 # ------------------------------------------------------------------------------
-#  Zustands-Checks (0 = offen / relevant, 1 = bereits erledigt / nicht zutreffend)
+#  Zustands-Checks (0 = offen, 1 = bereits erledigt)
 # ------------------------------------------------------------------------------
 check_pending_packages() {
   local p
@@ -237,9 +241,9 @@ check_pending_unattended() {
 }
 
 check_pending_sysctl_top5() {
-  local entry key exp desc cur
+  local entry key exp short_d up down cur
   for entry in "${SYSCTL_TOP5[@]}"; do
-    IFS='|' read -r key exp desc <<< "$entry"
+    IFS='|' read -r key exp short_d up down <<< "$entry"
     cur="$(sysctl -n "$key" 2>/dev/null || echo "N/A")"
     if [[ "$cur" != "N/A" && "$cur" != "$exp" ]]; then
       return 0
@@ -388,7 +392,8 @@ mod_unattended() {
     ok "unattended-upgrades ist bereits aktiv"
   else
     bad "Automatische Sicherheitsupdates noch nicht vollständig aktiv"
-    info "Aktiviert nur Sicherheitsupdates (Standard-Origins), keinen automatischen Reboot."
+    upside "Sicherheitslücken werden zeitnah automatisch geschlossen (nur Standard-Sicherheitsquellen)."
+    downside "Kein automatischer Reboot; bei Kernel-/Lib-Updates greifen manche Fixes erst nach Neustart oder Service-Restart."
     if ask "unattended-upgrades installieren und aktivieren?" y; then
       pkg_install unattended-upgrades
       printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' \
@@ -398,40 +403,115 @@ mod_unattended() {
 }
 
 mod_sysctl_top5() {
-  head_ "Top 5 risikoarme High-Impact Kernel-Sysctl-Werte (KRNL-6000)"
+  head_ "Kernel-Sysctl: Einzelauswahl in der TUI + Upsides/Downsides in der Shell"
   local sysctl_file="/etc/sysctl.d/99-lynis-kernel-hardening.conf"
-  local -a lines=()
-  local entry key exp desc cur
+  local -a pending_entries=()
+  local -a wt_items=()
+  local -a chosen_keys=()
+  local entry key exp short_d up down cur label
 
   for entry in "${SYSCTL_TOP5[@]}"; do
-    IFS='|' read -r key exp desc <<< "$entry"
+    IFS='|' read -r key exp short_d up down <<< "$entry"
     cur="$(sysctl -n "$key" 2>/dev/null || echo "N/A")"
     if [[ "$cur" == "N/A" ]]; then
       info "$key auf diesem Kernel nicht vorhanden (übersprungen)"
     elif [[ "$cur" == "$exp" ]]; then
-      ok "$key = $cur (bereits optimal)"
+      ok "$key = $cur (bereits auf Zielwert $exp)"
     else
-      bad "$key = $cur  (empfohlen: $exp)"
-      info "$desc"
-      if ask "$key = $exp setzen?" y; then
-        lines+=("$key = $exp")
-      fi
+      pending_entries+=("$entry|$cur")
     fi
+  done
+
+  if (( ${#pending_entries[@]} == 0 )); then
+    ok "Alle 5 Kernel-Sysctl-Werte sind bereits auf ihren Zielwerten."
+    return 0
+  fi
+
+  if (( HAS_WHIPTAIL )); then
+    local wt_h wt_w wt_list_h desc_w
+    wt_h=$(( TERM_LINES - 4 ))
+    wt_w=$(( TERM_COLS - 4 ))
+    (( wt_h < 15 )) && wt_h=15
+    (( wt_w < 84 )) && wt_w=84
+    wt_list_h=$(( wt_h - 9 ))
+    (( wt_list_h < 5 )) && wt_list_h=5
+    desc_w=$(( wt_w - 36 ))
+    (( desc_w < 44 )) && desc_w=44
+
+    for entry in "${pending_entries[@]}"; do
+      IFS='|' read -r key exp short_d up down cur <<< "$entry"
+      label="[ist=$cur -> soll=$exp] $short_d"
+      if (( ${#label} > desc_w )); then
+        label="${label:0:$((desc_w - 1))}…"
+      fi
+      wt_items+=("$key" "$label" "ON")
+    done
+
+    local raw
+    raw=$(whiptail \
+      --title "Kernel-Sysctl einzeln wählen" \
+      --checklist "Wähle die Kernel-Parameter aus, die du gleich in der Shell mit Upsides & Downsides bestätigen willst:\n[Leertaste] = Umschalten  |  [Pfeiltasten] = Navigieren  |  [Enter] = Weiter zur Shell-Prüfung" \
+      "$wt_h" "$wt_w" "$wt_list_h" \
+      "${wt_items[@]}" \
+      3>&1 1>&2 2>&3) || {
+        warn "Kernel-Sysctl-Auswahl abgebrochen — keine Sysctl-Werte geändert."
+        return 0
+      }
+
+    local tok
+    for tok in $raw; do
+      tok="${tok#\"}"
+      tok="${tok%\"}"
+      [[ -n "$tok" ]] && chosen_keys+=("$tok")
+    done
+  else
+    for entry in "${pending_entries[@]}"; do
+      IFS='|' read -r key exp short_d up down cur <<< "$entry"
+      chosen_keys+=("$key")
+    done
+  fi
+
+  if (( ${#chosen_keys[@]} == 0 )); then
+    info "Keine Kernel-Sysctl-Werte in der TUI ausgewählt."
+    return 0
+  fi
+
+  local -a lines=()
+  local sel_k
+  for sel_k in "${chosen_keys[@]}"; do
+    for entry in "${pending_entries[@]}"; do
+      IFS='|' read -r key exp short_d up down cur <<< "$entry"
+      if [[ "$key" == "$sel_k" ]]; then
+        printf "\n"
+        bad "$key  (aktuell: ${BOLD}$cur${N}  ->  Ziel: ${BOLD}$exp${N})  •  $short_d"
+        upside "$up"
+        downside "$down"
+        if ask "$key = $exp setzen?" y; then
+          lines+=("$key = $exp")
+        else
+          info "$key übersprungen."
+        fi
+        break
+      fi
+    done
   done
 
   if (( ${#lines[@]} > 0 )); then
     {
       echo "# Generiert von lynis-fix.sh am $(date '+%F %T')"
-      echo "# Top 5 risikoarme High-Impact Kernel-Hardening-Werte"
+      echo "# Bestätigte Kernel-Sysctl-Werte"
       printf '%s\n' "${lines[@]}"
     } | write_file "$sysctl_file"
 
-    for entry in "${lines[@]}"; do
-      key="$(awk '{print $1}' <<< "$entry")"
-      exp="$(awk '{print $3}' <<< "$entry")"
+    local line
+    for line in "${lines[@]}"; do
+      key="$(awk '{print $1}' <<< "$line")"
+      exp="$(awk '{print $3}' <<< "$line")"
       run sysctl -w "${key}=${exp}"
     done
-    ok "Sysctl-Werte in $sysctl_file gespeichert und angewendet"
+    ok "Bestätigte Sysctl-Werte in $sysctl_file gespeichert und angewendet"
+  else
+    info "Keine Sysctl-Werte übernommen."
   fi
 }
 
@@ -453,7 +533,6 @@ mod_boot_services() {
       done | sort -rn | head -10
 }
 
-# Feingranulares AUTH-Modul: Einzelpunkte gezielt wählbar
 mod_auth() {
   head_ "Auth & Konten — Feingranulare Auswahl (AUTH-9230, 9262, 9282, 9284, 9286)"
   local LD="/etc/login.defs"
@@ -503,6 +582,8 @@ mod_auth() {
     for item in "${auth_sel[@]}"; do
       case "$item" in
         login_defs)
+          upside "Stärkere Hash-Runden und klare Ablauf-/Mindestfristen für neu gesetzte Passwörter."
+          downside "Kann bei automatisierten Provisioning-Skripten oder Service-Accounts auffallen, wenn Passwörter regelmäßig rotiert werden müssen."
           if ask "In $LD PASS_MAX_DAYS=365, PASS_MIN_DAYS=1, SHA_CRYPT_MIN/MAX_ROUNDS=65536/100000 setzen?" n; then
             backup "$LD"
             set_kv "$LD" PASS_MAX_DAYS 365
@@ -515,6 +596,8 @@ mod_auth() {
           if is_installed libpam-passwdqc || is_installed libpam-pwquality; then
             ok "PAM-Passwortstärke-Modul ist bereits installiert"
           else
+            upside "Verhindert schwache Passwörter bei künftigen Passwortänderungen."
+            downside "Skripte oder Admins, die bewusst einfache Test-/Übergangspasswörter setzen wollen, werden abgewiesen."
             ask "libpam-pwquality installieren?" n && pkg_install libpam-pwquality
           fi
           ;;
@@ -564,6 +647,8 @@ mod_fs_swap() {
   sw="$(sysctl -n vm.swappiness 2>/dev/null || echo "N/A")"
   if [[ "$sw" == "0" ]]; then
     bad "FILE-6394: vm.swappiness=0"
+    upside "Verhindert extreme Auslagerungsverweigerung, die bei Speicherengpässen zu plötzlichen OOM-Kills führen kann."
+    downside "Der Kernel kann bei Speicherdruck früher anonymen Speicher auslagern, was einzelne Latenzspitzen verursachen kann."
     if ask "vm.swappiness=1 persistent in /etc/sysctl.d/99-swappiness.conf setzen?" n; then
       echo "vm.swappiness = 1" | write_file /etc/sysctl.d/99-swappiness.conf
       run sysctl -w vm.swappiness=1
@@ -583,6 +668,8 @@ mod_kernel_modules() {
       warn "$m ist aktiv in Benutzung — übersprungen."
       continue
     fi
+    upside "Reduziert die Angriffsfläche durch ungenutzte Treiber/Protokolle im Kernel."
+    downside "Falls später doch ein entsprechendes Gerät oder Protokoll genutzt wird, schlägt das automatische Laden fehl."
     ask "Modul '$m' in /etc/modprobe.d sperren?" n && blacklist_mod "$m"
   done
 }
@@ -622,6 +709,8 @@ mod_ssh() {
   fi
 
   local -a OPTS=()
+  upside "Bessere Login-Protokollierung (VERBOSE), weniger Brute-Force-Versuche (MaxAuthTries 3) und sauberere Idle-Erkennung."
+  downside "Wer viele SSH-Keys im Agent hat, kann ohne 'IdentitiesOnly yes' schneller an MaxAuthTries stoßen."
   if ask "99-%-sichere SSH-Basis setzen: LogLevel VERBOSE, MaxAuthTries 3, ClientAliveCountMax 2, TCPKeepAlive no?" y; then
     OPTS+=("LogLevel VERBOSE" "MaxAuthTries 3" "ClientAliveCountMax 2" "TCPKeepAlive no")
   fi
@@ -675,7 +764,7 @@ mod_logging_banner_acct() {
     pkg_install sysstat
     (( DRY )) || { sed -i 's/^ENABLED=.*/ENABLED="true"/' /etc/default/sysstat; systemctl enable --now sysstat; }
   fi
-  pkg_item ACCT-9628 "Linux Audit Daemon (auditd)" audit y
+  pkg_item ACCT-9628 "Linux Audit Daemon (auditd)" auditd y
 }
 
 mod_certs() {
@@ -727,7 +816,7 @@ mod_compiler() {
 }
 
 # ------------------------------------------------------------------------------
-#  Gruppierte Modul-Registry (nur 99-%-server-sichere Punkte default ON)
+#  Gruppierte Modul-Registry
 #  Format: "KEY|GRUPPE|TITEL|BESCHREIBUNG|DEFAULT_IF_PENDING(ON/OFF)|CHECK_FN|RUN_FN"
 # ------------------------------------------------------------------------------
 MODULES=(
@@ -735,7 +824,7 @@ MODULES=(
   "packages|1. SYSTEM & UPDATES|Optionale Basis-Pakete (DEB/PKGS)|libpam-tmpdir, apt-listchanges, debsums, apt-show-versions, apt-listbugs|OFF|check_pending_packages|mod_packages"
   "fsswap|1. SYSTEM & UPDATES|Dateisystem & Swappiness (FILE-6310/6394)|Prüft /home-Mount und vm.swappiness|OFF|check_pending_fs_swap|mod_fs_swap"
 
-  "sysctl5|2. KERNEL & HÄRTUNG|Top 5 Low-Risk High-Impact Sysctl (KRNL-6000)|kptr_restrict=2, ldisc_autoload=0, bpf_jit_harden=2, protected_fifos=2, send_redirects=0|ON|check_pending_sysctl_top5|mod_sysctl_top5"
+  "sysctl5|2. KERNEL & HÄRTUNG|Kernel-Sysctl (TUI-Wahl + Shell Upside/Downside)|Wählt Werte in TUI vor und zeigt in der Shell Upsides & Downsides vor Bestätigung|ON|check_pending_sysctl_top5|mod_sysctl_top5"
   "kmods|2. KERNEL & HÄRTUNG|Kernel-Module sperren|Blacklisten von Storage-, FireWire- oder Netzwerkprotokoll-Modulen|OFF|check_pending_kernel_modules|mod_kernel_modules"
   "boot|2. KERNEL & HÄRTUNG|Bootloader & Systemd-Analyse (BOOT-*)|GRUB-Status und Systemd-Security-Scores (nur Analyse)|OFF|check_pending_boot_services|mod_boot_services"
 
