@@ -109,13 +109,12 @@ banner() {
   clear 2>/dev/null || true
   printf "${BOLD}${C}"
   hr
-  printf "  HARDEN.SH  •  MODULAR  •  ZUSTANDSBASIERT  •  MIT ENTSCHEIDUNGSHILFE\n"
+  printf "  HARDEN.SH  —  Server absichern, Schritt für Schritt\n"
   hr
   printf "${N}"
-  info "Backup:   ${BOLD}$BK${N}"
-  info "Logfile:  ${BOLD}$LOG${N}"
-  info "Terminal: ${BOLD}${TERM_COLS}x${TERM_LINES}${N}  |  UI: ${BOLD}$(( HAS_WHIPTAIL ? 1 : 0 ))${N} (1=whiptail, 0=Text)"
-  (( DRY )) && warn "DRY-RUN aktiv: Es werden KEINE Dateien, Pakete oder Kernel-Parameter geändert."
+  info "Backup:  ${BOLD}$BK${N}"
+  info "Log:     ${BOLD}$LOG${N}"
+  (( DRY )) && warn "DRY-RUN aktiv: Es wird nichts verändert."
   hr
 }
 
@@ -227,6 +226,7 @@ conf_has_assign() {
 declare -a ITEM_ORDER=()
 declare -A M_GROUP M_TITLE M_LYNIS M_PKGS M_DEFAULT
 declare -A M_UPSIDE M_DOWNSIDE M_WHEN M_WHENNOT M_CMD
+declare -A M_SHORT M_RISK
 declare -A STATE DETAIL PLAN_CMD
 
 register_item() {
@@ -537,6 +537,110 @@ init_items() {
     "Server mit zusätzlicher Malware-/Rootkit-Erkennung." \
     "Sehr ressourcenknappe Systeme oder Umgebungen, in denen Scanner nicht gewartet werden." \
     "apt-get install -y --no-install-recommends rkhunter"
+}
+
+register_help() {
+  M_SHORT[$1]="$2"
+  M_RISK[$1]="$3"
+}
+
+init_item_help() {
+  register_help unattended_upgrades \
+    "Sicherheitsupdates automatisch installieren." \
+    "Gering: Dienste können neu starten, kein automatischer Reboot."
+  register_help pkg_hygiene \
+    "Zusatzwerkzeuge für Paket-Integrität und Diagnose installieren." \
+    "Gering: apt-listbugs/listchanges können interaktiv fragen."
+  register_help apt_listbugs \
+    "Warnt vor bekannten Fehlern, bevor Pakete aktualisiert werden." \
+    "Mittel: kann automatisierte apt-Läufe blockieren."
+  register_help vm_swappiness \
+    "Verhindert OOM bei vm.swappiness=0 (setzt dann auf 1)." \
+    "Gering: etwas früheres Auslagern unter RAM-Druck."
+  register_help sysctl_kernel \
+    "Härtet Kernel-Speicher, eBPF, dmesg und Dateisystem-Schutz." \
+    "Gering: manche Kernel-Diagnose-Tools sehen weniger."
+  register_help sysctl_network \
+    "Sperrt ICMP-Redirects/Source-Routing, aktiviert SYN-Cookies." \
+    "Gering: Routing-Sonderfälle können betroffen sein."
+  register_help sysctl_martians \
+    "Protokolliert Pakete mit ungültigen Absenderadressen." \
+    "Mittel: kann Logs bei asymmetrischem Routing füllen."
+  register_help kmod_usb_storage \
+    "Blockiert USB-Sticks und USB-Festplatten im Kernel." \
+    "Hoch: USB-Datenträger und USB-Backups funktionieren nicht."
+  register_help kmod_firewire \
+    "Blockiert FireWire-Treiber im Kernel." \
+    "Gering: betrifft nur Systeme mit FireWire-Hardware."
+  register_help kmod_rare_proto \
+    "Blockiert seltene Netzprotokolle (DCCP/SCTP/RDS/TIPC)." \
+    "Mittel: betrifft Telecom-, Cluster- oder TIPC-Systeme."
+  register_help kmod_rare_fs \
+    "Blockiert alte/exotische Dateisysteme (HFS, JFFS2, ...)." \
+    "Gering: betrifft nur Spezial-Dateisysteme."
+  register_help core_dumps \
+    "Verhindert Crash-Speicherabbilder mit sensiblen Daten." \
+    "Gering: keine Crash-Analyse interaktiver Programme."
+  register_help ssh_baseline \
+    "Setzt sichere SSH-Standardwerte (Timeouts, Logging, Limits)." \
+    "Gering: sehr langsame Logins können abbrechen."
+  register_help ssh_maxsessions \
+    "Begrenzt parallele SSH-Sessions pro Verbindung auf 2." \
+    "Mittel: stört SSH-Multiplexing (Ansible/ControlMaster)."
+  register_help ssh_forwarding \
+    "Verbietet SSH-Tunnel und Port-Forwarding." \
+    "Hoch: ProxyJump, Tunnel und Portweiterleitung fallen weg."
+  register_help ssh_crypto \
+    "Beschränkt SSH auf moderne Verschlüsselungsverfahren." \
+    "Mittel: sehr alte SSH-Clients können sich nicht verbinden."
+  register_help ssh_password_disable \
+    "Deaktiviert SSH-Login per Passwort (nur noch Keys)." \
+    "Hoch: vorher neuen Key-Login testen! Sonst Aussperrgefahr."
+  register_help ssh_root_prohibit \
+    "Root darf sich per SSH nur noch mit Schlüssel anmelden." \
+    "Mittel: ohne Root-Key ist Root-Login gesperrt."
+  register_help ssh_banner \
+    "Zeigt vor dem SSH-Login einen rechtlichen Hinweis." \
+    "Gering: kein technischer Schutz, nur Compliance."
+  register_help auth_login_defs \
+    "Setzt Passwort-Ablauf und stärkere Passwort-Hashes." \
+    "Mittel: Ablauf kann Service-Konten treffen."
+  register_help auth_pwquality \
+    "Erzwingt stärkere neue Passwörter über PAM." \
+    "Gering: bestehende Passwörter bleiben unverändert."
+  register_help file_permissions \
+    "Korrigiert Rechte von shadow, sudoers & Co." \
+    "Sehr gering: nur Rechte für 'other' werden entfernt."
+  register_help compiler_restrict \
+    "Sperrt Compiler (gcc & Co.) für normale Nutzer aus." \
+    "Mittel: Nutzer können nicht mehr selbst kompilieren."
+  register_help apache_evasive \
+    "Bremst Floods und wiederholte Zugriffe auf Apache." \
+    "Mittel: hinter Proxy/CDN drohen Fehlsperren."
+  register_help apache_modsecurity \
+    "Web-Firewall im Beobachtungsmodus (blockt noch nicht)." \
+    "Mittel: mehr CPU-/Loglast, blockt noch nichts."
+  register_help php_url_fopen \
+    "Verbietet PHP das Öffnen entfernter URLs." \
+    "Mittel: manche Web-Updater/Plugins brechen."
+  register_help acct \
+    "Protokolliert ausgeführte Befehle für Forensik." \
+    "Gering: laufende kleine Logdaten."
+  register_help sysstat \
+    "Sammelt Performance-Historie (CPU, RAM, I/O, Netz)." \
+    "Gering: regelmäßige Statistikdateien."
+  register_help auditd \
+    "Kernel-Auditierung für Forensik und Compliance." \
+    "Mittel: Logs können stark wachsen; in Containern oft unnötig."
+  register_help aide_install \
+    "Installiert AIDE für Datei-Integritätsprüfungen." \
+    "Gering: schützt erst mit initialisierter Datenbank."
+  register_help aide_init \
+    "Erstellt die erste AIDE-Referenzdatenbank." \
+    "Mittel: dauert je nach Systemgröße einige Minuten."
+  register_help rkhunter \
+    "Installiert Rootkit-/Malware-Scanner rkhunter." \
+    "Gering: braucht gelegentliche Pflege/Updates."
 }
 
 # ------------------------------------------------------------------------------
@@ -1582,13 +1686,13 @@ text_select() {
   head_ "OFFENE PRÜFPUNKTE — Auswahl"
   for i in "${!pending[@]}"; do
     id="${pending[$i]}"
-    printf "  ${BOLD}%2d)${N} %-22s %s\n" "$((i + 1))" "[$id]" "${M_TITLE[$id]}"
-    printf "      ${D}Gruppe: %s  •  Lynis: %s  •  Standard: %s${N}\n" \
-      "${M_GROUP[$id]}" "${M_LYNIS[$id]}" "${M_DEFAULT[$id]}"
+    printf "  ${BOLD}%2d)${N} %s  ${D}[Standard: %s]${N}\n" "$((i + 1))" "${M_TITLE[$id]}" "${M_DEFAULT[$id]}"
+    printf "      %s\n" "${M_SHORT[$id]:-}"
+    printf "      ${D}Risiko: %s${N}\n" "${M_RISK[$id]:-}"
     wrap_sub "${DETAIL[$id]}" "$Y"
   done
-  printf "\n  ${D}Standardmäßig vorausgewählt sind die mit ON markierten Punkte.${N}\n"
-  printf "  ${D}Upsides, Downsides, Nutzen/Nicht-Nutzen und exakte Befehle werden vor der Bestätigung angezeigt.${N}\n"
+  printf "\n  ${D}ON = empfohlen und meist unkritisch · OFF = optional, bewusst entscheiden.${N}\n"
+  printf "  ${D}Vor der Ausführung siehst du den Plan, alle Befehle und kannst die Auswahl ändern.${N}\n"
 
   local sel token j a b idp
   while true; do
@@ -1651,45 +1755,50 @@ select_modules() {
   done
   SELECTED_KEYS=()
   (( ${#pending[@]} == 0 )) && return 0
-
-  if (( HAS_WHIPTAIL )); then
-    local -a wt_items=()
-    local wt_h wt_w wt_list_h desc_w label num
-    wt_h=$(( TERM_LINES - 4 )); (( wt_h < 15 )) && wt_h=15
-    wt_w=$(( TERM_COLS - 4 )); (( wt_w < 84 )) && wt_w=84
-    wt_list_h=$(( wt_h - 9 )); (( wt_list_h < 6 )) && wt_list_h=6
-    desc_w=$(( wt_w - 18 )); (( desc_w < 46 )) && desc_w=46
-
-    local st
-    for id in "${pending[@]}"; do
-      num="${M_GROUP[$id]%%.*}"
-      label="[$num] ${M_TITLE[$id]} — ${DETAIL[$id]}"
-      if (( ${#label} > desc_w )); then
-        label="${label:0:$((desc_w - 1))}…"
-      fi
-      st="${M_DEFAULT[$id]}"
-      if [[ -v PRESELECT[$id] ]]; then st="${PRESELECT[$id]}"; fi
-      wt_items+=("$id" "$label" "$st")
-    done
-
-    local raw tok
-    raw=$(tui_capture \
-      --title "Hardening — Auswahl offener Punkte (${#pending[@]})" \
-      --backtitle "harden.sh — noch NICHTS geändert" \
-      --checklist "Bereits erledigte Punkte sind ausgeblendet. ON = 99-%-sicher vorausgewählt.\n[Leertaste] = Umschalten | [Pfeiltasten] = Navigieren | [Enter] = Plan anzeigen" \
-      "$wt_h" "$wt_w" "$wt_list_h" \
-      "${wt_items[@]}") || {
-        warn "Auswahl abgebrochen — keine Änderungen vorgenommen."
-        exit 0
-      }
-    for tok in $raw; do
-      tok="${tok#\"}"
-      tok="${tok%\"}"
-      [[ -n "$tok" ]] && SELECTED_KEYS+=("$tok")
-    done
-  else
+  if (( ! HAS_WHIPTAIL )); then
     text_select "${pending[@]}"
+    return 0
   fi
+
+  local -a wt_items=()
+  local -A tag2id=() group_cnt=()
+  local wt_h wt_w wt_list_h desc_w label tag num st default_on=0
+  wt_h=$(( TERM_LINES - 4 )); (( wt_h < 16 )) && wt_h=16
+  (( wt_h > TERM_LINES - 2 )) && wt_h=$(( TERM_LINES - 2 ))
+  wt_w=$(( TERM_COLS - 4 )); (( wt_w < 84 )) && wt_w=84
+  (( wt_w > TERM_COLS - 2 )) && wt_w=$(( TERM_COLS - 2 ))
+  wt_list_h=$(( wt_h - 8 )); (( wt_list_h < 6 )) && wt_list_h=6
+  desc_w=$(( wt_w - 14 )); (( desc_w < 46 )) && desc_w=46
+
+  for id in "${pending[@]}"; do
+    num="${M_GROUP[$id]%%.*}"
+    group_cnt[$num]=$(( ${group_cnt[$num]:-0} + 1 ))
+    tag="${num}.${group_cnt[$num]}"
+    tag2id[$tag]="$id"
+    label="${M_TITLE[$id]}"
+    [[ -n "${M_SHORT[$id]:-}" ]] && label+=" — ${M_SHORT[$id]}"
+    if (( ${#label} > desc_w )); then
+      label="${label:0:$((desc_w - 1))}…"
+    fi
+    st="${M_DEFAULT[$id]}"
+    if [[ -v PRESELECT[$id] ]]; then st="${PRESELECT[$id]}"; fi
+    [[ "$st" == "ON" ]] && default_on=$((default_on + 1))
+    wt_items+=("$tag" "$label" "$st")
+  done
+
+  local raw tag
+  raw=$(tui_capture \
+    --title "Hardening — Punkte auswählen (${#pending[@]} offen)" \
+    --backtitle "harden.sh — noch NICHTS geändert" \
+    --separate-output \
+    --checklist "Leertaste = an/aus · Enter = Plan ansehen · Esc = zurück\nON = empfohlen ($default_on vorausgewählt) · OFF = optional, bewusst entscheiden." \
+    "$wt_h" "$wt_w" "$wt_list_h" \
+    "${wt_items[@]}") || return 1
+
+  while IFS= read -r tag; do
+    [[ -n "$tag" && -n "${tag2id[$tag]:-}" ]] && SELECTED_KEYS+=("${tag2id[$tag]}")
+  done <<< "$raw"
+  return 0
 }
 
 # ------------------------------------------------------------------------------
@@ -1720,21 +1829,23 @@ compute_missing_pkgs() {
 }
 
 review_selected() {
-  local title="${1:-GEPLANTER DURCHLAUF — Entscheidungshilfe & exakte Befehle}"
+  local title="${1:-Vollständige Details — Vor-/Nachteile & Befehle}"
   head_ "$title"
-  info "Backup-Ziel: $BK  |  Log: $LOG  |  Dry-Run: $DRY  |  Ausgewählt: ${#SELECTED_KEYS[@]}"
+  info "Ausgewählt: ${#SELECTED_KEYS[@]}  |  Backup: $BK  |  Log: $LOG  |  Dry-Run: $DRY"
   local id line sub cmd_w=$(( TERM_COLS - 12 ))
   (( cmd_w < 30 )) && cmd_w=30
   for id in "${SELECTED_KEYS[@]}"; do
-    printf "\n  ${BOLD}${C}▸ [%s] %s${N}\n" "$id" "${M_TITLE[$id]}"
+    printf "\n  ${BOLD}${C}▸ %s${N}  ${D}[Standard: %s]${N}\n" "${M_TITLE[$id]}" "${M_DEFAULT[$id]}"
     printf "     ${D}Gruppe: %s  •  Lynis: %s  •  Pakete: %s${N}\n" \
       "${M_GROUP[$id]}" "${M_LYNIS[$id]}" "${M_PKGS[$id]:-keine}"
-    wrap_field "Status:" "${DETAIL[$id]}" "$Y"
-    wrap_field "Upside:" "${M_UPSIDE[$id]}" "$G"
-    wrap_field "Downside:" "${M_DOWNSIDE[$id]}" "$Y"
-    wrap_field "Nutzen:" "${M_WHEN[$id]}" "$C"
-    wrap_field "Nicht:" "${M_WHENNOT[$id]}" "$M"
-    printf "     ${B}⚙ Befehle / Konfiguration:${N}\n"
+    wrap_field "Jetzt:" "${DETAIL[$id]}" "$Y"
+    wrap_field "Kurz:" "${M_SHORT[$id]:-}" "$B"
+    wrap_field "Risiko:" "${M_RISK[$id]:-}" "$Y"
+    wrap_field "Bringt:" "${M_UPSIDE[$id]}" "$G"
+    wrap_field "Achtung:" "${M_DOWNSIDE[$id]}" "$Y"
+    wrap_field "Passt für:" "${M_WHEN[$id]}" "$C"
+    wrap_field "Nicht für:" "${M_WHENNOT[$id]}" "$M"
+    printf "     ${B}Befehle / Konfiguration:${N}\n"
     while IFS= read -r line; do
       while IFS= read -r sub; do
         printf "        ${D}%s${N}\n" "$sub"
@@ -1744,11 +1855,10 @@ review_selected() {
 
   hr
   if (( ${#MISSING_PKGS[@]} > 0 )); then
-    info "Pakete werden gebündelt in EINEM apt-Lauf installiert (${#MISSING_PKGS[@]} fehlend):"
+    info "Fehlende Pakete (${#MISSING_PKGS[@]}) werden gebündelt in EINEM apt-Lauf installiert:"
     printf "     ${BOLD}%s${N}\n" "${MISSING_PKGS[*]}"
-    printf "     ${D}\$ apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends %s${N}\n" "${MISSING_PKGS[*]}"
   else
-    info "Keine Paketinstallation nötig (alle benötigten Pakete sind bereits vorhanden)."
+    info "Keine Paketinstallation nötig (alle benötigten Pakete sind vorhanden)."
   fi
 }
 
@@ -1785,53 +1895,194 @@ apply_selected() {
 }
 
 # ------------------------------------------------------------------------------
-#  TUI (whiptail) — scrollbare Status-, Detail- und Plan-Ansichten
+#  TUI (whiptail) — geführte, kompakte Oberfläche
 # ------------------------------------------------------------------------------
 tui_capture() { whiptail "$@" 3>&1 1>&2 2>&3; }
 
 tui_textbox() {
   local title="$1" file="$2"
   local h=$(( TERM_LINES - 2 )) w=$(( TERM_COLS - 2 ))
-  (( h < 20 )) && h=20
-  (( w < 84 )) && w=84
+  (( h < 12 )) && h=12
+  (( h > TERM_LINES - 2 )) && h=$(( TERM_LINES - 2 ))
+  (( w < 60 )) && w=60
+  (( w > TERM_COLS - 2 )) && w=$(( TERM_COLS - 2 ))
   whiptail --title "$title" --backtitle "harden.sh" --scrolltext \
     --textbox "$file" "$h" "$w" || true
 }
 
 tui_msgbox() {
   local title="$1" text="$2"
-  local h=$(( TERM_LINES - 8 )) w=$(( TERM_COLS - 8 ))
-  (( h < 12 )) && h=12
-  (( w < 70 )) && w=70
+  local lines h w
+  lines=$(printf '%b\n' "$text" | wc -l)
+  h=$(( lines + 6 )); (( h < 10 )) && h=10
+  (( h > TERM_LINES - 2 )) && h=$(( TERM_LINES - 2 ))
+  w=$(( TERM_COLS - 8 )); (( w < 68 )) && w=68
+  (( w > TERM_COLS - 2 )) && w=$(( TERM_COLS - 2 ))
   whiptail --title "$title" --backtitle "harden.sh" --msgbox "$text" "$h" "$w" || true
 }
 
+emit_wrapped() {
+  local indent="$1" text="$2" width="$3"
+  local w=$(( width - ${#indent} ))
+  (( w < 20 )) && w=20
+  local line
+  while IFS= read -r line; do
+    printf "%s%s\n" "$indent" "$line"
+  done < <(printf '%s\n' "$text" | fold -s -w "$w")
+}
+
+emit_label() {
+  local label="$1" text="$2" width="$3"
+  local indent="  " label_w=14
+  local w=$(( width - label_w - 2 ))
+  (( w < 20 )) && w=20
+  local first=1 line
+  while IFS= read -r line; do
+    if (( first )); then
+      printf "%s%-*s %s\n" "$indent" "$label_w" "$label" "$line"
+      first=0
+    else
+      printf "%s%-*s %s\n" "$indent" "$label_w" "" "$line"
+    fi
+  done < <(printf '%s\n' "$text" | fold -s -w "$w")
+}
+
+state_marker() {
+  case "${STATE[$1]}" in
+    done)    printf '[OK]' ;;
+    pending) printf '[!] ' ;;
+    *)       printf '[--]' ;;
+  esac
+}
+
 tui_menu_main() {
-  local h=$(( TERM_LINES - 10 )) w=$(( TERM_COLS - 6 ))
-  (( h < 12 )) && h=12
-  (( w < 72 )) && w=72
+  local pending_n="$1"
+  local h=12 w=$(( TERM_COLS - 8 ))
+  (( w < 76 )) && w=76
+  (( w > TERM_COLS - 2 )) && w=$(( TERM_COLS - 2 ))
   tui_capture --title "Hardening — Hauptmenü" --backtitle "harden.sh — noch NICHTS geändert" \
-    --menu "Was möchtest du tun?\n\nEs wird nichts ausgeführt, bevor du den kompletten Plan gesehen und bestätigt hast." \
-    "$h" "$w" 3 \
-    "select"  "Offene Punkte auswählen und Plan ansehen" \
-    "details" "Details ALLER offenen Punkte (Upside/Downside/Befehle)" \
-    "quit"    "Beenden ohne Änderung"
+    --default-item "select" \
+    --menu "Noch nichts geändert. Was möchtest du tun?\n$pending_n offene Punkte · ${#ITEM_ORDER[@]} insgesamt" \
+    "$h" "$w" 5 \
+    "select"   "Offene Punkte auswählen & Plan erstellen" \
+    "status"   "Status nach Gruppen ansehen" \
+    "help"     "Kurzanleitung & Legende" \
+    "diagnose" "System-Diagnose (nur Information)" \
+    "quit"     "Beenden ohne Änderung"
+}
+
+tui_plan_menu() {
+  local pkg_info="keine fehlend"
+  (( ${#MISSING_PKGS[@]} > 0 )) && pkg_info="${#MISSING_PKGS[@]} fehlend (gebündelt)"
+  local h=13 w=$(( TERM_COLS - 10 ))
+  (( w < 76 )) && w=76
+  (( w > TERM_COLS - 2 )) && w=$(( TERM_COLS - 2 ))
+  tui_capture --title "Plan — nächster Schritt" --backtitle "harden.sh — noch NICHTS geändert" \
+    --default-item "execute" \
+    --menu "Ausgewählt: ${#SELECTED_KEYS[@]} Punkte · Pakete: $pkg_info · Dry-Run: $DRY\nNoch wurde nichts geändert." \
+    "$h" "$w" 5 \
+    "execute"  "Plan ausführen — ${#SELECTED_KEYS[@]} Punkte anwenden" \
+    "commands" "Exakte Befehle & Konfiguration anzeigen" \
+    "full"     "Alle Details (Vor-/Nachteile) ansehen" \
+    "back"     "Auswahl ändern" \
+    "quit"     "Beenden ohne Änderung"
 }
 
 tui_confirm_plan() {
-  local h=$(( TERM_LINES - 10 )) w=$(( TERM_COLS - 8 ))
-  (( h < 14 )) && h=14
+  local h=14 w=$(( TERM_COLS - 8 ))
   (( w < 72 )) && w=72
-  local msg
+  (( w > TERM_COLS - 2 )) && w=$(( TERM_COLS - 2 ))
+  local msg id has_ssh=0 risky=()
+  for id in "${SELECTED_KEYS[@]}"; do
+    [[ "$id" == ssh_* ]] && has_ssh=1
+    [[ "${M_RISK[$id]:-}" == Hoch:* ]] && risky+=("${M_TITLE[$id]}")
+  done
   msg="Plan jetzt ausführen?\n\n"
-  msg+="Ausgewählte Punkte: ${#SELECTED_KEYS[@]}\n"
-  msg+="Fehlende Pakete: ${#MISSING_PKGS[@]} (werden gebündelt in EINEM apt-Lauf installiert)\n"
-  msg+="Backup-Ziel: $BK\n"
-  msg+="Dry-Run: $DRY\n\n"
-  msg+="Bis hierhin wurde NICHTS geändert.\nMit 'Zurück zur Auswahl' kannst du die Auswahl anpassen."
+  msg+="• ${#SELECTED_KEYS[@]} Punkte werden angewendet\n"
+  msg+="• Pakete: ${#MISSING_PKGS[@]} fehlend (gebündelt in einem apt-Lauf)\n"
+  msg+="• Backup: $BK\n"
+  msg+="• Dry-Run: $DRY\n\n"
+  if (( has_ssh )); then
+    msg+="SSH wird geändert: Neuen Login testen, bevor du die Session schließt!\n\n"
+  fi
+  if (( ${#risky[@]} > 0 )); then
+    msg+="Enthält Hochrisiko-Punkte: ${risky[*]}\n\n"
+  fi
+  msg+="Bis hierhin wurde nichts geändert."
+  h=$(( $(printf '%b\n' "$msg" | wc -l) + 7 ))
+  (( h < 12 )) && h=12
+  (( h > TERM_LINES - 2 )) && h=$(( TERM_LINES - 2 ))
   whiptail --title "Bestätigung — Plan ausführen?" --backtitle "harden.sh — noch NICHTS geändert" \
     --defaultno --yes-button "Ausführen" --no-button "Zurück zur Auswahl" \
     --yesno "$msg" "$h" "$w" 3>&1 1>&2 2>&3
+}
+
+tui_status_browse() {
+  local width="$1"
+  local -a groups=() items=()
+  local -A gtotal=() gopen=() gdone=() gna=() key2group=()
+  local id g key n=0
+  for id in "${ITEM_ORDER[@]}"; do
+    g="${M_GROUP[$id]}"
+    if [[ -z "${gtotal[$g]:-}" ]]; then
+      groups+=("$g"); gtotal[$g]=0; gopen[$g]=0; gdone[$g]=0; gna[$g]=0
+    fi
+    gtotal[$g]=$(( gtotal[$g] + 1 ))
+    case "${STATE[$id]}" in
+      pending) gopen[$g]=$(( gopen[$g] + 1 )) ;;
+      done)    gdone[$g]=$(( gdone[$g] + 1 )) ;;
+      *)       gna[$g]=$(( gna[$g] + 1 )) ;;
+    esac
+  done
+  for g in "${groups[@]}"; do
+    n=$(( n + 1 )); key="g$n"; key2group[$key]="$g"
+    items+=("$key" "$g — ${gopen[$g]} offen / ${gtotal[$g]} gesamt")
+  done
+  items+=("all" "Alle Punkte kompakt anzeigen")
+
+  local h=$(( ${#items[@]} + 8 )) w=$(( TERM_COLS - 10 ))
+  (( h < 12 )) && h=12
+  (( h > TERM_LINES - 2 )) && h=$(( TERM_LINES - 2 ))
+  (( w < 76 )) && w=76
+  (( w > TERM_COLS - 2 )) && w=$(( TERM_COLS - 2 ))
+  local list_h=$(( h - 7 )); (( list_h < 4 )) && list_h=4
+  local raw
+  raw=$(tui_capture --title "Status — Gruppen" --backtitle "harden.sh — noch NICHTS geändert" \
+    --menu "Gruppe wählen — dort gibt es eine kurze Erklärung zu jedem Punkt." \
+    "$h" "$w" "$list_h" "${items[@]}") || return 0
+  if [[ "$raw" == "all" ]]; then
+    render_status_compact "$TMP_DIR/status.txt" "$width"
+    tui_textbox "Statusübersicht — kompakt" "$TMP_DIR/status.txt"
+  else
+    tui_group_browse "${key2group[$raw]}" "$width"
+  fi
+}
+
+tui_group_browse() {
+  local group="$1" width="$2"
+  local -a items=()
+  local -A key2id=()
+  local id n=0 key
+  for id in "${ITEM_ORDER[@]}"; do
+    [[ "${M_GROUP[$id]}" != "$group" ]] && continue
+    n=$(( n + 1 )); key="i$n"; key2id[$key]="$id"
+    items+=("$key" "$(state_marker "$id") ${M_TITLE[$id]}")
+  done
+  local h=$(( ${#items[@]} + 8 )) w=$(( TERM_COLS - 10 ))
+  (( h < 10 )) && h=10
+  (( h > TERM_LINES - 2 )) && h=$(( TERM_LINES - 2 ))
+  (( w < 76 )) && w=76
+  (( w > TERM_COLS - 2 )) && w=$(( TERM_COLS - 2 ))
+  local list_h=$(( h - 7 )); (( list_h < 3 )) && list_h=3
+  local raw
+  while true; do
+    raw=$(tui_capture --title "Status — $group" --backtitle "harden.sh — noch NICHTS geändert" \
+      --menu "Punkt wählen für Erklärung, Risiko und aktuellen Status." \
+      "$h" "$w" "$list_h" "${items[@]}") || return 0
+    id="${key2id[$raw]}"
+    render_item_detail "$id" "$width" "$TMP_DIR/item.txt"
+    tui_textbox "${M_TITLE[$id]}" "$TMP_DIR/item.txt"
+  done
 }
 
 sync_preselect() {
@@ -1845,15 +2096,166 @@ sync_preselect() {
   for id in "${SELECTED_KEYS[@]}"; do PRESELECT[$id]="ON"; done
 }
 
-render_status_plain() {
+render_status_compact() {
+  local file="$1" width="$2"
+  local id g cur="" done_n=0 pending_n=0 na_n=0 group_n=0 group_open=0
+  for id in "${ITEM_ORDER[@]}"; do
+    case "${STATE[$id]}" in
+      done) done_n=$((done_n + 1)) ;;
+      pending) pending_n=$((pending_n + 1)) ;;
+      *) na_n=$((na_n + 1)) ;;
+    esac
+  done
+  (
+    printf "STATUSÜBERSICHT\n"
+    printf "============================================================\n"
+    printf "Erledigt: %d  |  Offen: %d  |  Nicht anwendbar: %d  |  Gesamt: %d\n" \
+      "$done_n" "$pending_n" "$na_n" "${#ITEM_ORDER[@]}"
+    for id in "${ITEM_ORDER[@]}"; do
+      if [[ "${M_GROUP[$id]}" != "$cur" ]]; then
+        (( group_n > 0 )) && printf "\n"
+        cur="${M_GROUP[$id]}"
+        group_n=$((group_n + 1))
+        group_open=0
+        for g in "${ITEM_ORDER[@]}"; do
+          [[ "${M_GROUP[$g]}" == "$cur" && "${STATE[$g]}" == "pending" ]] && group_open=$((group_open + 1))
+        done
+        printf "\n%s  (%d offen)\n" "$cur" "$group_open"
+      fi
+      printf "  %s  %s\n" "$(state_marker "$id")" "${M_TITLE[$id]}"
+    done
+    printf "\nLegende: [OK] erledigt · [!] offen · [--] nicht anwendbar\n"
+    printf "Details und Erklärung: Hauptmenü → Status nach Gruppen.\n"
+  ) > "$file"
+}
+
+render_item_detail() {
+  local id="$1" width="$2" file="$3" st line def
+  case "${STATE[$id]}" in
+    done)    st="ERLEDIGT" ;;
+    pending) st="OFFEN" ;;
+    *)       st="NICHT ANWENDBAR" ;;
+  esac
+  if [[ "${M_DEFAULT[$id]}" == "ON" ]]; then
+    def="ON (empfohlen)"
+  else
+    def="OFF (optional, bewusst entscheiden)"
+  fi
+  (
+    emit_wrapped "" "${M_TITLE[$id]}" "$width"
+    printf "============================================================\n"
+    printf "Status: %s\n\n" "$st"
+    emit_label "Jetzt:" "${DETAIL[$id]}" "$width"
+    emit_label "Standard:" "$def" "$width"
+    emit_label "Kurz:" "${M_SHORT[$id]:-}" "$width"
+    emit_label "Risiko:" "${M_RISK[$id]:-}" "$width"
+    printf "\nWas bringt es?\n"
+    emit_wrapped "  " "${M_UPSIDE[$id]}" "$width"
+    printf "\nAchtung / Nebenwirkungen:\n"
+    emit_wrapped "  " "${M_DOWNSIDE[$id]}" "$width"
+    printf "\nPasst für:\n"
+    emit_wrapped "  " "${M_WHEN[$id]}" "$width"
+    printf "\nLieber nicht bei:\n"
+    emit_wrapped "  " "${M_WHENNOT[$id]}" "$width"
+    printf "\nTechnisch: %s · Lynis: %s · Pakete: %s\n" \
+      "${M_GROUP[$id]}" "${M_LYNIS[$id]}" "${M_PKGS[$id]:-keine}"
+    printf "\nBefehle / Konfiguration:\n"
+    while IFS= read -r line; do
+      emit_wrapped "  " "$line" "$width"
+    done < <(printf '%b\n' "${M_CMD[$id]}")
+  ) > "$file"
+}
+
+render_plan_summary() {
+  local file="$1" width="$2" title="${3:-Geplanter Durchlauf}"
+  local id
+  (
+    printf "%s\n" "$title"
+    printf "============================================================\n"
+    printf "Ausgewählt: %d Punkte  |  Fehlende Pakete: %d  |  Dry-Run: %s\n" \
+      "${#SELECTED_KEYS[@]}" "${#MISSING_PKGS[@]}" "$DRY"
+    printf "Backup: %s\n" "$BK"
+    printf "Legende: ON = empfohlen · OFF = optional/bewusst entscheiden\n"
+    for id in "${SELECTED_KEYS[@]}"; do
+      printf "\n[%s] %s\n" "${M_DEFAULT[$id]}" "${M_TITLE[$id]}"
+      emit_label "Was passiert:" "${M_SHORT[$id]:-}" "$width"
+      emit_label "Risiko:" "${M_RISK[$id]:-}" "$width"
+      emit_label "Jetzt:" "${DETAIL[$id]}" "$width"
+    done
+    printf "\n------------------------------------------------------------\n"
+    if (( ${#MISSING_PKGS[@]} > 0 )); then
+      printf "Fehlende Pakete (%d) werden gebündelt installiert:\n" "${#MISSING_PKGS[@]}"
+      emit_wrapped "  " "${MISSING_PKGS[*]}" "$width"
+    else
+      printf "Keine Paketinstallation nötig.\n"
+    fi
+    printf "\nNächster Schritt: Befehle ansehen, Details vergleichen oder Plan ausführen.\n"
+  ) > "$file"
+}
+
+render_commands_plain() {
+  local file="$1" width="$2" title="${3:-Befehle & Konfiguration}"
+  local id line
+  (
+    printf "%s\n" "$title"
+    printf "============================================================\n\n"
+    for id in "${SELECTED_KEYS[@]}"; do
+      printf "▸ %s\n" "${M_TITLE[$id]}"
+      printf "  Pakete: %s\n" "${M_PKGS[$id]:-keine}"
+      while IFS= read -r line; do
+        emit_wrapped "    " "$line" "$width"
+      done < <(printf '%b\n' "${M_CMD[$id]}")
+      printf "\n"
+    done
+    if (( ${#MISSING_PKGS[@]} > 0 )); then
+      printf "Gebündelte Paketinstallation:\n"
+      emit_wrapped "    " "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${MISSING_PKGS[*]}" "$width"
+    else
+      printf "Keine Paketinstallation nötig.\n"
+    fi
+  ) > "$file"
+}
+
+render_diagnose_plain() {
   local file="$1" width="$2"
   (
     G=""; Y=""; R=""; B=""; C=""; M=""; D=""; BOLD=""; N=""
     TERM_COLS="$width"
-    print_status
+    printf "SYSTEM-DIAGNOSE (nur Information — nichts wird geändert)\n"
+    printf "============================================================\n"
+    printf "Ergänzende Prüfungen, die harden.sh nicht automatisch anpasst.\n\n"
     show_diagnostics
-    printf "\nHinweis: Mit Pfeiltasten / Bild↑ / Bild↓ scrollen, mit Enter/OK schließen.\n"
-    printf "Es wurde noch NICHTS geändert.\n"
+    printf "\nHinweis: Mit Pfeiltasten scrollen, Enter/OK schließt.\n"
+  ) > "$file"
+}
+
+render_help_file() {
+  local file="$1"
+  (
+    printf "KURZANLEITUNG\n"
+    printf "============================================================\n\n"
+    printf "So läuft es ab:\n"
+    printf "  1. Offene Punkte auswählen (ON = empfohlen, OFF = optional)\n"
+    printf "  2. Kurzen Plan mit Erklärung prüfen\n"
+    printf "  3. Bei Bedarf Befehle oder alle Details ansehen\n"
+    printf "  4. Plan bestätigen — erst dann wird etwas geändert\n\n"
+    printf "Symbole:\n"
+    printf "  [OK]  bereits erledigt oder nicht anwendbar\n"
+    printf "  [!]   offen — kann angewendet werden\n"
+    printf "  [--]  nicht anwendbar auf diesem System\n\n"
+    printf "Sicherheit:\n"
+    printf "  • Vor der Bestätigung wird nichts geändert.\n"
+    printf "  • Geänderte Dateien werden vorher gesichert: %s\n" "$BK"
+    printf "  • Alles wird protokolliert: %s\n" "$LOG"
+    printf "  • Mit --dry-run siehst du den Plan ohne Änderungen.\n\n"
+    printf "Wichtig:\n"
+    printf "  • Nach SSH-Änderungen: neuen Login in einem zweiten Terminal\n"
+    printf "    testen, bevor du die aktuelle Session schließt.\n"
+    printf "  • Hochrisiko-Punkte (z. B. USB sperren, Passwort-Login aus)\n"
+    printf "    nur mit passendem Zugang aktivieren.\n\n"
+    printf "Steuerung:\n"
+    printf "  Pfeiltasten = navigieren · Leertaste = an/aus · Enter = OK\n"
+    printf "  Esc = zurück/abbrechen\n"
   ) > "$file"
 }
 
@@ -1866,8 +2268,8 @@ render_plain_review() {
     SELECTED_KEYS=("$@")
     compute_missing_pkgs
     review_selected "$title"
-    printf "\nHinweis: Mit Pfeiltasten / Bild↑ / Bild↓ scrollen, mit Enter/OK schließen.\n"
-    printf "Bis zur Bestätigung wird NICHTS verändert.\n"
+    printf "\nHinweis: Mit Pfeiltasten scrollen, Enter/OK schließt.\n"
+    printf "Bis zur Bestätigung wird nichts verändert.\n"
   ) > "$file"
 }
 
@@ -1878,27 +2280,29 @@ render_done_plain() {
     [[ "$id" == ssh_* ]] && has_ssh=1
   done
   (
-    printf "FERTIG — Ausführung abgeschlossen\n"
+    printf "FERTIG — Zusammenfassung\n"
     printf "============================================================\n\n"
-    printf "Backup-Verzeichnis: %s\n" "$BK"
-    printf "Logdatei:           %s\n" "$LOG"
-    printf "Dry-Run:            %s\n\n" "$DRY"
+    printf "Backup: %s\n" "$BK"
+    printf "Log:    %s\n" "$LOG"
+    printf "Dry-Run: %s\n\n" "$DRY"
     if (( DRY )); then
-      printf "DRY-RUN aktiv: Es wurden KEINE Systemänderungen vorgenommen.\n\n"
+      printf "Dry-Run beendet: Es wurden keine Systemänderungen vorgenommen.\n\n"
     else
-      printf "Die folgenden Punkte wurden verarbeitet:\n\n"
+      printf "Verarbeitete Punkte:\n\n"
     fi
     for id in "${SELECTED_KEYS[@]}"; do
-      printf "  [OK] %-24s %s\n" "$id" "${M_TITLE[$id]}"
+      printf "  [OK] %s\n" "${M_TITLE[$id]}"
     done
     if (( ${#MISSING_PKGS[@]} > 0 )); then
-      printf "\nPakete (gebündelt): %s\n" "${MISSING_PKGS[*]}"
+      printf "\nInstallierte Pakete (gebündelt): %s\n" "${MISSING_PKGS[*]}"
     fi
     if (( has_ssh )); then
       printf "\nWICHTIG: SSH-Konfiguration wurde geändert.\n"
-      printf "Vor dem Schließen der aktuellen Session einen NEUEN SSH-Login testen!\n"
+      printf "Bitte in einem zweiten Terminal neu einloggen und testen,\n"
+      printf "bevor du die aktuelle Session schließt.\n"
     fi
-    printf "\nNächster Schritt: 'lynis audit system' erneut ausführen und Ergebnisse vergleichen.\n"
+    printf "\nNächster Schritt: 'lynis audit system' erneut ausführen\n"
+    printf "und die Ergebnisse vergleichen.\n"
   ) > "$file"
 }
 
@@ -1940,52 +2344,76 @@ main_text() {
 main_tui() {
   local width=$(( TERM_COLS - 4 ))
   (( width < 76 )) && width=76
-  local pending_n=0 id
-  local -a pending=()
+  (( width > TERM_COLS - 2 )) && width=$(( TERM_COLS - 2 ))
+  local pending_n=0 id action plan_action
+  local execute=0
   for id in "${ITEM_ORDER[@]}"; do
-    if [[ "${STATE[$id]}" == "pending" ]]; then
-      pending+=("$id")
-      pending_n=$((pending_n + 1))
-    fi
+    [[ "${STATE[$id]}" == "pending" ]] && pending_n=$((pending_n + 1))
   done
 
-  render_status_plain "$TMP_DIR/status.txt" "$width"
-  tui_textbox "Systemstatus & Analyse (${#ITEM_ORDER[@]} Punkte)" "$TMP_DIR/status.txt"
-
   if (( pending_n == 0 )); then
+    render_status_compact "$TMP_DIR/status.txt" "$width"
+    tui_textbox "Status — alles erledigt" "$TMP_DIR/status.txt"
     tui_msgbox "Alles erledigt" "Alle Prüfpunkte sind bereits erledigt oder nicht anwendbar.\nEs wurde nichts geändert."
     exit 0
   fi
 
-  local action
-  while true; do
-    action="$(tui_menu_main)" || { warn "Beendet — keine Änderungen vorgenommen."; exit 0; }
+  while (( ! execute )); do
+    action="$(tui_menu_main "$pending_n")" || { warn "Beendet — keine Änderungen vorgenommen."; exit 0; }
     case "$action" in
-      select) break ;;
-      details)
-        render_plain_review "$TMP_DIR/details.txt" "$width" "DETAILS ALLER OFFENEN PUNKTE" "${pending[@]}"
-        tui_textbox "Details aller offenen Punkte — Entscheidungshilfe" "$TMP_DIR/details.txt"
+      select)
+        while true; do
+          if ! select_modules; then break; fi
+          if (( ${#SELECTED_KEYS[@]} == 0 )); then
+            tui_msgbox "Keine Auswahl" "Es wurden keine Punkte ausgewählt.\nBitte erneut auswählen oder mit Esc zurück zum Menü.\nEs wurde nichts geändert."
+            continue
+          fi
+          sync_preselect
+          compute_missing_pkgs
+          render_plan_summary "$TMP_DIR/plan.txt" "$width" "GEPLANTER DURCHLAUF — noch nichts geändert"
+          tui_textbox "Plan & Erklärung (noch nichts geändert)" "$TMP_DIR/plan.txt"
+          plan_action="$(tui_plan_menu)" || continue
+          case "$plan_action" in
+            execute)
+              if tui_confirm_plan; then
+                execute=1
+                break
+              fi
+              ;;
+            commands)
+              render_commands_plain "$TMP_DIR/cmds.txt" "$width" "Exakte Befehle & Konfiguration"
+              tui_textbox "Befehle & Konfiguration (noch nichts geändert)" "$TMP_DIR/cmds.txt"
+              ;;
+            full)
+              render_plain_review "$TMP_DIR/details.txt" "$width" "Alle Details — Vor-/Nachteile & Befehle" "${SELECTED_KEYS[@]}"
+              tui_textbox "Alle Details — Vor-/Nachteile & Befehle" "$TMP_DIR/details.txt"
+              ;;
+            back)
+              continue
+              ;;
+            quit)
+              warn "Beendet — keine Änderungen vorgenommen."
+              exit 0
+              ;;
+          esac
+        done
+        ;;
+      status)
+        tui_status_browse "$width"
+        ;;
+      help)
+        render_help_file "$TMP_DIR/help.txt"
+        tui_textbox "Kurzanleitung & Legende" "$TMP_DIR/help.txt"
+        ;;
+      diagnose)
+        render_diagnose_plain "$TMP_DIR/diagnose.txt" "$width"
+        tui_textbox "System-Diagnose (nur Information)" "$TMP_DIR/diagnose.txt"
         ;;
       quit)
         warn "Beendet — keine Änderungen vorgenommen."
         exit 0
         ;;
     esac
-  done
-
-  while true; do
-    select_modules
-    if (( ${#SELECTED_KEYS[@]} == 0 )); then
-      tui_msgbox "Keine Auswahl" "Es wurden keine Punkte ausgewählt.\nBitte erneut auswählen oder mit Abbrechen beenden.\nEs wurde nichts geändert."
-      continue
-    fi
-    sync_preselect
-    compute_missing_pkgs
-    render_plain_review "$TMP_DIR/plan.txt" "$width" "GEPLANTER DURCHLAUF — Entscheidungshilfe & exakte Befehle" "${SELECTED_KEYS[@]}"
-    tui_textbox "Geplant (noch NICHTS geändert) — Plan & exakte Befehle" "$TMP_DIR/plan.txt"
-    if tui_confirm_plan; then
-      break
-    fi
   done
 
   install_missing_pkgs || true
@@ -1995,7 +2423,7 @@ main_tui() {
   tui_textbox "Fertig — Zusammenfassung" "$TMP_DIR/done.txt"
   ok "Backups: $BK"
   ok "Log:     $LOG"
-  (( DRY )) && warn "DRY-RUN beendet — es wurden keine Systemänderungen vorgenommen."
+  (( DRY )) && warn "DRY-RUN beendet: Es wurden keine Systemänderungen vorgenommen."
 }
 
 # ------------------------------------------------------------------------------
@@ -2003,6 +2431,7 @@ main_tui() {
 # ------------------------------------------------------------------------------
 main() {
   init_items
+  init_item_help
   banner
   step "Prüfe Systemzustand für alle ${#ITEM_ORDER[@]} Punkte..."
   scan_items
