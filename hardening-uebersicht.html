@@ -1,0 +1,1090 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server-Hardening – Schritt für Schritt</title>
+<style>
+  :root{
+    --bg:#f3f5f9; --panel:#fff; --ink:#0f172a; --muted:#5b6577; --line:#e2e8f0;
+    --accent:#1d4ed8; --accent-soft:#e8efff;
+    --green:#15803d; --green-soft:#e8f6ee;
+    --amber:#b45309; --amber-soft:#fff4e0;
+    --red:#b91c1c; --red-soft:#fdecec;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);line-height:1.5;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  button,input{font-family:inherit}
+  .hidden{display:none !important}
+
+  .g1{--gc:#2563eb;--gcs:#eaf1ff}
+  .g2{--gc:#7c3aed;--gcs:#f1eaff}
+  .g3{--gc:#b45309;--gcs:#fff2df}
+  .g4{--gc:#0f766e;--gcs:#e4f5f2}
+  .g5{--gc:#15803d;--gcs:#e7f6ec}
+
+  .topbar{
+    position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:space-between;
+    gap:16px;padding:12px clamp(16px,3vw,40px);background:rgba(255,255,255,.92);
+    backdrop-filter:blur(10px);border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex;align-items:center;gap:12px;min-width:0}
+  .logo{
+    width:42px;height:42px;flex:0 0 42px;border-radius:12px;color:#fff;display:grid;place-items:center;
+    font-weight:800;letter-spacing:.5px;background:linear-gradient(135deg,#2563eb,#7c3aed);
+    box-shadow:0 6px 16px rgba(37,99,235,.25);
+  }
+  .brand h1{font-size:17px;margin:0;line-height:1.2;white-space:nowrap}
+  .brand p{margin:0;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topnav{display:flex;gap:4px;background:#eef2f8;padding:4px;border-radius:12px;flex:0 0 auto}
+  .topnav button{
+    border:0;background:transparent;padding:8px 14px;border-radius:9px;font-size:13.5px;
+    font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap;
+  }
+  .topnav button.active{background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(15,23,42,.1)}
+
+  main{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,40px) 60px}
+
+  .hero{
+    display:grid;grid-template-columns:1.45fr 1fr;gap:24px;align-items:center;margin:24px 0 18px;
+    padding:28px;border-radius:22px;color:#fff;position:relative;overflow:hidden;
+    background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);
+  }
+  .hero:after{
+    content:"";position:absolute;right:-120px;top:-120px;width:340px;height:340px;border-radius:50%;
+    background:radial-gradient(circle,rgba(124,58,237,.45),transparent 70%);pointer-events:none;
+  }
+  .eyebrow{font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:#93c5fd;font-weight:800}
+  .hero h2{font-size:clamp(21px,3vw,32px);margin:8px 0 10px;line-height:1.15}
+  .hero p{margin:0 0 18px;color:#cbd5e1;font-size:14px;max-width:54ch}
+  .hero-actions{display:flex;flex-wrap:wrap;gap:10px}
+  .hero-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;position:relative;z-index:1}
+  .stat{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:14px}
+  .stat b{display:block;font-size:24px;line-height:1;font-variant-numeric:tabular-nums}
+  .stat span{font-size:12px;color:#cbd5e1}
+
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);
+    background:#fff;border-radius:12px;padding:10px 16px;font-size:13.5px;font-weight:700;
+    cursor:pointer;color:var(--ink);transition:background .15s,border-color .15s;
+  }
+  .btn:hover:not(:disabled){background:#f8fafc}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover:not(:disabled){background:#1e40af}
+  .btn.hero-btn{background:#fff;border-color:#fff;color:#0f172a}
+  .btn.hero-btn:hover{background:#e2e8f0}
+  .btn.ghost{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.28);color:#fff}
+  .btn.ghost:hover{background:rgba(255,255,255,.16)}
+
+  .callout{
+    display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;background:#fff8e6;
+    border:1px solid #f3d9a4;color:#6b4a12;border-radius:14px;padding:13px 16px;
+    font-size:13.5px;margin-bottom:20px;
+  }
+  .callout code{
+    background:rgba(107,74,18,.09);border-radius:6px;padding:1px 6px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;
+  }
+
+  .toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .search-input{
+    width:min(420px,100%);padding:11px 14px;border:1px solid var(--line);border-radius:12px;
+    background:#fff;font-size:14px;outline:none;color:var(--ink);
+  }
+  .search-input:focus{border-color:#93c5fd;box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{
+    border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 12px;
+    font-size:12.5px;font-weight:600;color:var(--muted);cursor:pointer;
+  }
+  .chip:hover{border-color:#cbd5e1}
+  .chip.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .legend{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;font-size:12px;color:var(--muted);margin-bottom:22px}
+  .legend .resultline{margin-left:auto;font-weight:700;color:#334155;font-variant-numeric:tabular-nums}
+
+  .badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:4px 8px;border-radius:999px;white-space:nowrap}
+  .badge.on{background:var(--green-soft);color:var(--green)}
+  .badge.off{background:#eef2f7;color:#475569}
+  .badge.sev-verylow,.badge.sev-low{background:var(--green-soft);color:var(--green)}
+  .badge.sev-mid{background:var(--amber-soft);color:var(--amber)}
+  .badge.sev-high{background:var(--red-soft);color:var(--red)}
+  .badge.ref{background:#f1f5f9;color:#475569;font-weight:600}
+
+  .group{margin-bottom:28px}
+  .group-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+  .gnum{
+    width:34px;height:34px;flex:0 0 34px;border-radius:10px;display:grid;place-items:center;
+    font-weight:800;color:#fff;background:var(--gc);
+  }
+  .group-head h2{font-size:17px;margin:0;line-height:1.2}
+  .group-head p{font-size:12.5px;color:var(--muted);margin:0}
+  .gcount{
+    margin-left:auto;font-size:12.5px;color:var(--muted);background:#fff;border:1px solid var(--line);
+    padding:4px 10px;border-radius:999px;white-space:nowrap;
+  }
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(275px,1fr));gap:12px}
+  .card{
+    text-align:left;background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;
+    cursor:pointer;color:inherit;display:flex;flex-direction:column;gap:8px;position:relative;
+    overflow:hidden;transition:transform .15s,box-shadow .15s,border-color .15s;
+  }
+  .card:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--gc)}
+  .card:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(15,23,42,.08);border-color:#cbd5e1}
+  .card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .num{font-variant-numeric:tabular-nums;font-weight:800;font-size:12px;color:var(--gc);background:var(--gcs);padding:4px 8px;border-radius:8px}
+  .card h3{font-size:14.5px;margin:0;line-height:1.3}
+  .card p{font-size:12.5px;color:var(--muted);margin:0;line-height:1.45;flex:1}
+  .card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--muted)}
+  .card-foot .ref{font-weight:600}
+  .card-foot .seen{color:var(--green);font-weight:800}
+  .card-foot .open{color:var(--accent);font-weight:700}
+  .empty{
+    grid-column:1/-1;background:#fff;border:1px dashed #cbd5e1;border-radius:16px;
+    padding:30px;text-align:center;color:var(--muted);font-size:14px;
+  }
+
+  #viewStep.view{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;align-items:start;padding-top:20px}
+  .sidebar{
+    position:sticky;top:82px;max-height:calc(100vh - 102px);background:#fff;border:1px solid var(--line);
+    border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;
+  }
+  .pbox{background:#f6f8fc;border-radius:12px;padding:12px}
+  .pbox-top{display:flex;justify-content:space-between;font-size:12px;font-weight:700}
+  .pbar{height:6px;background:#e2e8f0;border-radius:999px;margin-top:8px;overflow:hidden}
+  .pbar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#2563eb,#7c3aed);border-radius:999px;transition:width .25s}
+  .sinput{width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font-size:13px;outline:none;color:var(--ink)}
+  .sinput:focus{border-color:#93c5fd;box-shadow:0 0 0 3px rgba(37,99,235,.1)}
+  .steplist{overflow-y:auto;flex:1;min-height:0;padding-right:2px}
+  .sgroup{margin:12px 4px 5px;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .sgroup:first-child{margin-top:2px}
+  .sitem{
+    display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;border:0;background:transparent;
+    padding:8px 9px;border-radius:10px;cursor:pointer;color:inherit;font-size:12.5px;line-height:1.35;
+  }
+  .sitem:hover{background:#f3f6fb}
+  .sitem.active{background:var(--accent-soft);color:#1e40af;font-weight:700}
+  .snum{font-variant-numeric:tabular-nums;font-size:11px;font-weight:700;color:var(--muted);min-width:20px;padding-top:1px}
+  .sitem.active .snum{color:#1d4ed8}
+  .stxt{flex:1;min-width:0}
+  .scheck{min-width:14px;font-size:11px;font-weight:800;color:var(--green);padding-top:1px}
+  .sempty{font-size:12.5px;color:var(--muted);padding:14px 6px}
+  .side-btn{width:100%;padding:9px 12px;font-size:12.5px}
+
+  .detail{background:#fff;border:1px solid var(--line);border-radius:20px;padding:clamp(18px,3vw,30px);min-width:0}
+  .crumb{font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:12px}
+  .detail-title{display:flex;align-items:flex-start;gap:14px}
+  .stepnum-big{
+    min-width:48px;height:48px;border-radius:14px;color:#fff;display:grid;place-items:center;
+    font-weight:800;font-size:18px;background:var(--gc);font-variant-numeric:tabular-nums;
+  }
+  .detail h2{font-size:clamp(20px,2.4vw,27px);margin:2px 0 0;line-height:1.2}
+  .detail-title .badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+  .lead{font-size:15px;color:#334155;margin:16px 0 18px;line-height:1.55}
+
+  .grid2,.procon{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+  .box{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:#fff;min-width:0}
+  .box h3{font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;margin:0 0 7px;color:var(--muted);font-weight:800}
+  .box p{margin:0;font-size:13.5px;line-height:1.55;color:#1f2937}
+  .box ul{margin:0;padding-left:18px;font-size:13.5px;line-height:1.6;color:#1f2937}
+  .box li+li{margin-top:3px}
+  .box.what,.box.why{background:#f8fafc}
+  .box.up{border-color:#cdebd8;background:var(--green-soft)}
+  .box.up h3{color:var(--green)}
+  .box.down{border-color:#f5d7a8;background:var(--amber-soft)}
+  .box.down h3{color:var(--amber)}
+  .box.use{border-color:#cfe3f8;background:#eef6ff}
+  .box.use h3{color:#1d4ed8}
+  .box.not{border-color:#f3cfcf;background:var(--red-soft)}
+  .box.not h3{color:var(--red)}
+  .box.cmd{margin-top:12px;background:#0f172a;border-color:#0f172a;color:#e2e8f0}
+  .box.cmd h3{color:#94a3b8}
+  .box-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+  .copy{border:1px solid #334155;background:#1e293b;color:#e2e8f0;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer}
+  .copy:hover{background:#334155}
+  pre{margin:0;overflow:auto;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;tab-size:2}
+  .box.undo{margin-top:12px;background:#f8fafc}
+  .box.undo pre{margin-top:9px;background:#eef2f7;border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:#334155}
+
+  .navrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:18px}
+  .navpos{font-size:12.5px;color:var(--muted);font-weight:700;font-variant-numeric:tabular-nums}
+
+  @media (max-width:960px){
+    .hero{grid-template-columns:1fr;padding:22px}
+    #viewStep.view{grid-template-columns:1fr}
+    .sidebar{position:static;max-height:none}
+    .steplist{max-height:260px}
+  }
+  @media (max-width:720px){
+    .brand p{display:none}
+    .topbar{flex-wrap:wrap;gap:10px}
+    .topnav{width:100%;justify-content:center}
+    .grid2,.procon{grid-template-columns:1fr}
+    .detail-title{gap:12px}
+    .stepnum-big{min-width:42px;height:42px;border-radius:12px;font-size:16px}
+    .gcount{display:none}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">HS</div>
+    <div>
+      <h1>Server-Hardening</h1>
+      <p>32 Maßnahmen aus harden.sh · Zweck, Vor-/Nachteile, Befehl</p>
+    </div>
+  </div>
+  <nav class="topnav" aria-label="Ansicht">
+    <button id="navOverview" type="button" class="active">Übersicht</button>
+    <button id="navStep" type="button">Schritt für Schritt</button>
+  </nav>
+</header>
+
+<main>
+  <section id="viewOverview" class="view">
+    <div class="hero">
+      <div class="hero-main">
+        <div class="eyebrow">Basis: harden.sh · Debian / Ubuntu</div>
+        <h2>Alle Maßnahmen verstehen, bevor du sie anwendest.</h2>
+        <p>Jeder Punkt wird erklärt: Was passiert, warum, für wen, was gut und schlecht ist – und welcher Befehl dahintersteht.</p>
+        <div class="hero-actions">
+          <button id="startBtn" class="btn hero-btn" type="button">Schritt für Schritt starten</button>
+          <button id="jumpRecommended" class="btn ghost" type="button">Nur Empfohlene zeigen</button>
+        </div>
+      </div>
+      <div class="hero-stats" id="heroStats"></div>
+    </div>
+
+    <div class="callout">
+      <span><strong>Vor dem Start:</strong> <code>sudo bash harden.sh --dry-run</code> zeigt den Plan ohne Änderungen. Backups landen unter <code>/var/backups/harden-…</code>. Bei SSH-Änderungen immer einen neuen Login in zweiter Session testen und Konsolenzugang bereithalten.</span>
+    </div>
+
+    <div class="toolbar">
+      <input id="overviewSearch" class="search-input" type="search" placeholder="Suche nach Titel, Zweck, Risiko oder Kennung …" autocomplete="off">
+      <div class="chips" id="filterChips"></div>
+    </div>
+
+    <div class="legend">
+      <span><span class="badge on">Standard: AN</span> von harden.sh empfohlen</span>
+      <span><span class="badge off">Standard: AUS</span> optional, gezielt prüfen</span>
+      <span><span class="badge sev-high">Risiko: Hoch</span> vorher genau prüfen</span>
+      <span id="resultLine" class="resultline"></span>
+    </div>
+
+    <div id="overviewGroups"></div>
+  </section>
+
+  <section id="viewStep" class="view hidden">
+    <aside class="sidebar">
+      <div class="pbox">
+        <div class="pbox-top"><span>Fortschritt</span><span id="pText">0 / 32</span></div>
+        <div class="pbar"><span id="pFill"></span></div>
+      </div>
+      <input id="sideSearch" class="sinput" type="search" placeholder="Liste filtern …" autocomplete="off">
+      <div id="stepList" class="steplist"></div>
+      <button id="sideOverview" class="btn side-btn" type="button">Übersicht öffnen</button>
+    </aside>
+    <div class="detail-wrap">
+      <article id="detail" class="detail"></article>
+    </div>
+  </section>
+</main>
+
+<script>
+const GROUPS = [
+  {id:1, name:'System & Updates', desc:'Updates, Paketpflege und Swap-Verhalten'},
+  {id:2, name:'Kernel & Härtung', desc:'Sysctls, Kernelmodule, Core-Dumps'},
+  {id:3, name:'Zugriff & Auth', desc:'SSH, Passwortrichtlinien, Dateirechte'},
+  {id:4, name:'Netzwerk & Web', desc:'Apache-Schutz und PHP-Einstellungen'},
+  {id:5, name:'Logging & Audit', desc:'Nachvollziehbarkeit, Forensik, Integrität'}
+];
+
+const items = [
+  {
+    id:'unattended_upgrades', g:1, title:'Automatische Sicherheitsupdates',
+    on:true, risk:'Gering', ref:'PKGS-7420, DEB-0811',
+    short:'Installiert Sicherheitsupdates automatisch – ohne manuelles Eingreifen.',
+    what:'APT lädt regelmäßig Paketlisten und installiert Sicherheitsupdates im Hintergrund.',
+    why:'Schließt bekannte Schwachstellen zeitnah, bevor sie ausgenutzt werden.',
+    up:['Zeitnahes Patchen ohne Admin-Aufwand','Kleinere Angriffsfläche über die Zeit','Auch bei Urlaub oder vergessenen Updates aktiv'],
+    down:['Kein Auto-Reboot: Kernel- und Mikrocode-Fixes greifen teils erst nach Neustart','Dienste können unerwartet neu starten'],
+    use:'Fast jeder langlebige Server mit stabiler Paketquelle.',
+    not:'Streng getestete Produktion mit eigenem Staging, Offline-Systeme oder sehr fragile Legacy-Software.',
+    cmd:`apt-get install -y --no-install-recommends unattended-upgrades\ncat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'\nAPT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\nEOF`,
+    undo:'Konfiguration deaktivieren oder Paket wieder entfernen.',
+    undoCmd:`apt-get purge unattended-upgrades\nrm -f /etc/apt/apt.conf.d/20auto-upgrades`
+  },
+  {
+    id:'pkg_hygiene', g:1, title:'Hygiene-Pakete (gebündelt)',
+    on:false, risk:'Gering', ref:'DEB-0280, PKGS-7370, PKGS-7394, DEB-0811',
+    short:'Vier Werkzeuge für Paketintegrität, Changelogs und Privat-TMP.',
+    what:'Installiert libpam-tmpdir (privates /tmp pro Sitzung), apt-listchanges, debsums und apt-show-versions.',
+    why:'Mehr Sicht auf Paketänderungen, Dateiintegrität und Versionen – plus bessere Trennung von Temp-Dateien.',
+    up:['libpam-tmpdir trennt /tmp je Login-Sitzung','debsums prüft Paketdateien auf Manipulation','apt-show-versions zeigt Update-Status schnell'],
+    down:['apt-listchanges kann bei Upgrades interaktiv hängen','libpam-tmpdir greift erst in neuen Login-Sitzungen'],
+    use:'Server mit manueller Administration und Wunsch nach besseren Diagnose-Infos.',
+    not:'Vollautomatisierte CI-/Container-/Upgrade-Pipelines ohne TTY.',
+    cmd:'apt-get install -y --no-install-recommends libpam-tmpdir apt-listchanges debsums apt-show-versions',
+    undo:'Pakete wieder entfernen.',
+    undoCmd:'apt-get remove libpam-tmpdir apt-listchanges debsums apt-show-versions'
+  },
+  {
+    id:'apt_listbugs', g:1, title:'apt-listbugs (Bug-Warnungen)',
+    on:false, risk:'Mittel', ref:'DEB-0810',
+    short:'Warnt vor bekannten schweren Fehlern, bevor ein Paket aktualisiert wird.',
+    what:'apt-listbugs fragt vor dem Upgrade nach bekannten Release-Critical-Bugs der Pakete.',
+    why:'Verhindert, dass ein Update einen bereits bekannten kritischen Fehler einspielt.',
+    up:['Schutz vor kaputten Upgrades','Konkrete Bug-Infos direkt vor der Installation'],
+    down:['Rückfragen können automatisierte apt-Läufe blockieren','Braucht Zugriff auf die Bug-Datenbank'],
+    use:'Manuell gepflegte Server mit geplanten Upgrades.',
+    not:'Unattended-Upgrades/Automation oder Systeme mit eingeschränktem Netzwerkzugriff.',
+    cmd:'apt-get install -y --no-install-recommends apt-listbugs',
+    undo:'Paket wieder entfernen.',
+    undoCmd:'apt-get remove apt-listbugs'
+  },
+  {
+    id:'vm_swappiness', g:1, title:'vm.swappiness (nur bei Wert 0 korrigieren)',
+    on:true, risk:'Gering', ref:'FILE-6394',
+    short:'Setzt vm.swappiness von 0 auf 1, damit der Kernel bei RAM-Druck auslagert statt Prozesse zu killen.',
+    what:'Prüft nur, ob der aktuelle Wert 0 ist; dann wird dauerhaft 1 gesetzt.',
+    why:'Mit 0 lagert der Kernel bei Speicherdruck praktisch nicht aus und riskiert OOM-Kills.',
+    up:['Verhindert unnötige OOM-Kills','Aktives Swap wird sinnvoll genutzt'],
+    down:['Bei langsamer Disk können frühere Auslagerungen Latenzspitzen erzeugen'],
+    use:'Server mit aktivem Swap und aktuellem Wert 0.',
+    not:'Systeme ohne Swap oder Spezial-Workloads, die bewusst 0 setzen und genug RAM haben.',
+    cmd:`cat > /etc/sysctl.d/99-zz-swappiness.conf <<'EOF'\nvm.swappiness = 1\nEOF\nsysctl -p /etc/sysctl.d/99-zz-swappiness.conf`,
+    undo:'Konfiguration entfernen und alten Wert setzen.',
+    undoCmd:`rm -f /etc/sysctl.d/99-zz-swappiness.conf\nsysctl -w vm.swappiness=60   # oder ursprünglichen Wert eintragen`
+  },
+  {
+    id:'sysctl_kernel', g:2, title:'Kernel-Sysctl Basis (Speicher, eBPF, FS-Schutz)',
+    on:true, risk:'Gering', ref:'KRNL-6000, KERNEL-*',
+    short:'Härtet Kernel-Speicher, dmesg, eBPF und Dateisysteme gegen typische Exploit-Bausteine.',
+    what:'Setzt u.a. kptr_restrict=2, dmesg_restrict=1, ldisc_autoload=0, bpf_jit_harden=2, protected_fifos/regular=2, protected_symlinks/hardlinks=1, randomize_va_space=2, suid_dumpable=0.',
+    why:'Versteckt Kernel-Adressen und dmesg vor Nicht-root und erschwert Symlink-/Hardlink-/FIFO-Angriffe sowie eBPF-Missbrauch.',
+    up:['Breite Basis-Härtung mit einem Rutsch','ASLR bleibt aktiv','Schützt /tmp und geteilte Verzeichnisse'],
+    down:['perf/dmesg als Nicht-root sehen weniger','Unsaubere Skripte mit fremden FIFOs in /tmp können scheitern'],
+    use:'Nahezu alle Linux-Server.',
+    not:'Kernel-Entwicklung/Debugging mit Bedarf an dmesg/perf; sehr alte Kernel (nicht unterstützte Schlüssel werden übersprungen).',
+    cmd:`cat > /etc/sysctl.d/99-zz-lynis-hardening.conf <<'EOF'\nkernel.kptr_restrict = 2\nkernel.dmesg_restrict = 1\ndev.tty.ldisc_autoload = 0\nnet.core.bpf_jit_harden = 2\nfs.protected_fifos = 2\nfs.protected_regular = 2\nfs.protected_symlinks = 1\nfs.protected_hardlinks = 1\nkernel.randomize_va_space = 2\nfs.suid_dumpable = 0\nEOF\nsysctl -p /etc/sysctl.d/99-zz-lynis-hardening.conf`,
+    undo:'Nur die betroffenen Zeilen aus der Sysctl-Datei entfernen und neu laden.',
+    undoCmd:`# Zeilen aus /etc/sysctl.d/99-zz-lynis-hardening.conf entfernen\nsysctl --system`
+  },
+  {
+    id:'sysctl_network', g:2, title:'Kernel-Sysctl Netzwerk (Redirects, ICMP, SYN-Cookies)',
+    on:true, risk:'Gering', ref:'KRNL-6000',
+    short:'Sperrt ICMP-Redirects und Source-Routing, aktiviert SYN-Cookies und RFC-1337-Schutz.',
+    what:'Setzt Redirect- und Source-Route-Schalter auf 0, ignoriert Broadcast-Pings und fehlerhafte ICMP-Antworten, aktiviert tcp_syncookies und tcp_rfc1337.',
+    why:'Weniger Angriffsfläche im IP-Stack: keine manipulierten Routen, Schutz vor SYN-Floods und TIME-WAIT-Ausbeutung.',
+    up:['SYN-Cookie-Schutz gegen SYN-Floods','Keine ICMP-Redirect-/Source-Route-Angriffe','Ruhigeres Verhalten bei Broadcast-Pings'],
+    down:['Router/Gateways mit ICMP-Redirects oder Source-Routing können betroffen sein','ip_forward und rp_filter werden bewusst nicht angefasst'],
+    use:'Normale Server, Web-/App-/Datenbank-VMs ohne Routing-Aufgabe.',
+    not:'Router/Firewalls mit aktivem ip_forward oder Spezialnetze, die ICMP-Redirects/Source-Routing brauchen.',
+    cmd:`cat > /etc/sysctl.d/99-zz-lynis-hardening.conf <<'EOF'\nnet.ipv4.conf.all.send_redirects = 0\nnet.ipv4.conf.default.send_redirects = 0\nnet.ipv4.conf.all.accept_redirects = 0\nnet.ipv4.conf.default.accept_redirects = 0\nnet.ipv4.conf.all.secure_redirects = 0\nnet.ipv4.conf.default.secure_redirects = 0\nnet.ipv4.conf.all.accept_source_route = 0\nnet.ipv4.conf.default.accept_source_route = 0\nnet.ipv6.conf.all.accept_redirects = 0\nnet.ipv6.conf.default.accept_redirects = 0\nnet.ipv6.conf.all.accept_source_route = 0\nnet.ipv6.conf.default.accept_source_route = 0\nnet.ipv4.icmp_echo_ignore_broadcasts = 1\nnet.ipv4.icmp_ignore_bogus_error_responses = 1\nnet.ipv4.tcp_syncookies = 1\nnet.ipv4.tcp_rfc1337 = 1\nEOF\nsysctl -p /etc/sysctl.d/99-zz-lynis-hardening.conf`,
+    undo:'Betroffene Zeilen aus der Sysctl-Datei entfernen und neu laden.',
+    undoCmd:`# Zeilen aus /etc/sysctl.d/99-zz-lynis-hardening.conf entfernen\nsysctl --system`
+  },
+  {
+    id:'sysctl_martians', g:2, title:'Kernel-Sysctl: Martians loggen',
+    on:false, risk:'Mittel', ref:'KRNL-6000',
+    short:'Loggt Pakete mit offensichtlich ungültigen oder gespooften Quelladressen.',
+    what:'Aktiviert log_martians für alle und neue Interfaces.',
+    why:'Ungültige Quelladressen werden sichtbar – nützlich für Angriffserkennung und Forensik.',
+    up:['Spoofing-/Scan-Erkennung','Zusätzliches Forensik-Signal in den Logs'],
+    down:['Kann Logs bei asymmetrischem Routing oder Fehlkonfiguration stark füllen'],
+    use:'Server mit sauberem Netz und zentraler Log-Auswertung.',
+    not:'Asymmetrisches Routing, Load-Balancer mit ungewöhnlichen Pfaden oder kleines /var/log.',
+    cmd:`cat > /etc/sysctl.d/99-zz-lynis-hardening.conf <<'EOF'\nnet.ipv4.conf.all.log_martians = 1\nnet.ipv4.conf.default.log_martians = 1\nEOF\nsysctl -p /etc/sysctl.d/99-zz-lynis-hardening.conf`,
+    undo:'Betroffene Zeilen aus der Sysctl-Datei entfernen und neu laden.',
+    undoCmd:`# Zeilen aus /etc/sysctl.d/99-zz-lynis-hardening.conf entfernen\nsysctl --system`
+  },
+  {
+    id:'kmod_usb_storage', g:2, title:'USB-Massenspeicher-Module sperren',
+    on:false, risk:'Hoch', ref:'USB-1000',
+    short:'Blockiert usb-storage/uas – USB-Sticks und USB-Festplatten bleiben außen vor.',
+    what:'Blacklistet usb-storage und uas per modprobe.d und verhindert das Laden mit install /bin/false.',
+    why:'Entfernt die Angriffsfläche durch eingeschleuste USB-Datenträger (BadUSB, Datenabzug).',
+    up:['Kein automatisches Laden von USB-Massenspeicher','Kleinere Angriffsfläche für physische Zugriffe'],
+    down:['USB-Sticks, USB-Platten und USB-Backups funktionieren nicht mehr ohne manuelles Gegensteuern'],
+    use:'Server, die nie USB-Datenträger benötigen.',
+    not:'Workstations, Hypervisor mit USB-Passthrough, USB-Backup oder Systeme, die von USB booten.',
+    cmd:`cat > /etc/modprobe.d/99-lynis-hardening-kmod_usb_storage.conf <<'EOF'\nblacklist usb-storage\ninstall usb-storage /bin/false\nblacklist uas\ninstall uas /bin/false\nEOF`,
+    undo:'Konfiguration entfernen; bereits geladene Module wirken erst nach Neustart/Neuladen.',
+    undoCmd:`rm -f /etc/modprobe.d/99-lynis-hardening-kmod_usb_storage.conf\n# ggf. update-initramfs -u und neu starten`
+  },
+  {
+    id:'kmod_firewire', g:2, title:'FireWire-Module sperren',
+    on:false, risk:'Gering', ref:'USB-1000',
+    short:'Sperrt FireWire-Treiber – reduziert die Kernel-Angriffsfläche.',
+    what:'Blacklistet firewire-ohci und firewire-sbp2 und blockiert das Nachladen.',
+    why:'Ungenutzte Treiber sind unnötiger Kernel-Code; FireWire erlaubt zudem direkten DMA-Zugriff.',
+    up:['Weniger geladene Module','Schutz vor DMA-Zugriffen über FireWire'],
+    down:['FireWire-Geräte und FireWire-DMA funktionieren nicht mehr'],
+    use:'Server ohne FireWire-Hardware.',
+    not:'Systeme mit FireWire-Geräten, Audio-/Video-Workloads oder FireWire-Debugging.',
+    cmd:`cat > /etc/modprobe.d/99-lynis-hardening-kmod_firewire.conf <<'EOF'\nblacklist firewire-ohci\ninstall firewire-ohci /bin/false\nblacklist firewire-sbp2\ninstall firewire-sbp2 /bin/false\nEOF`,
+    undo:'Konfiguration entfernen; bereits geladene Module wirken erst nach Neustart/Neuladen.',
+    undoCmd:'rm -f /etc/modprobe.d/99-lynis-hardening-kmod_firewire.conf'
+  },
+  {
+    id:'kmod_rare_proto', g:2, title:'Seltene Netzwerkprotokoll-Module sperren',
+    on:false, risk:'Mittel', ref:'NETW-3200',
+    short:'Sperrt DCCP, SCTP, RDS und TIPC – ungenutzte Netzwerk-Stacks fallen weg.',
+    what:'Blacklistet dccp, sctp, rds und tipc und verhindert das Laden.',
+    why:'Ungenutzte Protokoll-Handler im Kernel sind Angriffsfläche (z. B. für Lücken in SCTP).',
+    up:['Weniger Protokoll-Code im Kernel','Schutz vor Exploits in nicht benötigten Stacks'],
+    down:['Telecom-/SIP-Systeme mit SCTP, RDS-Cluster oder TIPC-basierte Systeme brechen'],
+    use:'Web-/App-/Datenbank-Server ohne Spezialprotokolle.',
+    not:'Telecom-/SIP-Server (SCTP), Oracle/Cluster mit RDS oder TIPC-basierte verteilte Systeme.',
+    cmd:`cat > /etc/modprobe.d/99-lynis-hardening-kmod_rare_proto.conf <<'EOF'\nblacklist dccp\ninstall dccp /bin/false\nblacklist sctp\ninstall sctp /bin/false\nblacklist rds\ninstall rds /bin/false\nblacklist tipc\ninstall tipc /bin/false\nEOF`,
+    undo:'Konfiguration entfernen; bereits geladene Module wirken erst nach Neustart/Neuladen.',
+    undoCmd:'rm -f /etc/modprobe.d/99-lynis-hardening-kmod_rare_proto.conf'
+  },
+  {
+    id:'kmod_rare_fs', g:2, title:'Seltene Dateisystem-Module sperren',
+    on:false, risk:'Gering', ref:'FILE-*, KRNL-*',
+    short:'Sperrt alte/exotische Dateisystem-Treiber wie cramfs, jffs2 und HFS.',
+    what:'Blacklistet cramfs, freevxfs, jffs2, hfs und hfsplus; SquashFS und UDF bleiben absichtlich erlaubt.',
+    why:'Weniger Dateisystem-Parser im Kernel, die durch manipulierte Images angreifbar sein könnten.',
+    up:['Kleinere Angriffsfläche','ext4/xfs/btrfs und SquashFS/UDF bleiben unberührt'],
+    down:['Mounten von HFS-/JFFS2-/cramfs-Abbildern schlägt fehl'],
+    use:'Server, die nur ext4/xfs/btrfs nutzen.',
+    not:'Systeme, die HFS-Datenträger, JFFS2-Images oder spezielle Embedded-Dateisysteme mounten müssen.',
+    cmd:`cat > /etc/modprobe.d/99-lynis-hardening-kmod_rare_fs.conf <<'EOF'\nblacklist cramfs\ninstall cramfs /bin/false\nblacklist freevxfs\ninstall freevxfs /bin/false\nblacklist jffs2\ninstall jffs2 /bin/false\nblacklist hfs\ninstall hfs /bin/false\nblacklist hfsplus\ninstall hfsplus /bin/false\nEOF`,
+    undo:'Konfiguration entfernen; bereits geladene Module wirken erst nach Neustart/Neuladen.',
+    undoCmd:'rm -f /etc/modprobe.d/99-lynis-hardening-kmod_rare_fs.conf'
+  },
+  {
+    id:'core_dumps', g:2, title:'Core-Dumps für Login-Sitzungen deaktivieren',
+    on:true, risk:'Gering', ref:'KRNL-*',
+    short:'Verhindert Crash-Speicherabbilder, die Passwörter oder Tokens enthalten könnten.',
+    what:'Setzt das soft- und hard-Limit für Core-Dumps per limits.d auf 0.',
+    why:'Core-Dumps enthalten oft sensible Speicherinhalte und können im Dateisystem liegen bleiben.',
+    up:['Keine sensitiven Speicherabbilder auf Platte','Weniger Datenabfluss bei Kompromittierung'],
+    down:['Crash-Analyse interaktiver Programme fällt weg'],
+    use:'Server, auf denen keine Crash-Analyse nötig ist.',
+    not:'Entwicklungssysteme oder Server, auf denen reproduzierbare Crash-Dumps für Debugging gebraucht werden.',
+    cmd:`cat > /etc/security/limits.d/99-hardening-core.conf <<'EOF'\n* soft core 0\n* hard core 0\nEOF`,
+    undo:'Datei entfernen – gilt für neue Login-Sitzungen.',
+    undoCmd:'rm -f /etc/security/limits.d/99-hardening-core.conf'
+  },
+  {
+    id:'ssh_baseline', g:3, title:'SSH-Basis-Hardening (Logging, Timeouts, Auth-Limits)',
+    on:true, risk:'Gering', ref:'SSH-7408',
+    short:'Setzt sichere SSH-Standardwerte für Logging, Timeouts und Anmeldeversuche.',
+    what:'LogLevel VERBOSE, MaxAuthTries 3, LoginGraceTime 60, ClientAliveInterval 300, ClientAliveCountMax 2, TCPKeepAlive no, PermitEmptyPasswords no, IgnoreRhosts yes.',
+    why:'Bessere Login-Protokollierung, kürzere Idle-Sessions, weniger Brute-Force-Versuche und keine leeren Passwörter oder rhosts.',
+    up:['Basis-Schutz für fast jeden SSH-Server','Bessere Forensik durch VERBOSE-Logging','Idle-Sessions werden automatisch getrennt'],
+    down:['Sehr langsame 2FA-/Netz-Logins können in 60 s laufen','Idle-Sessions trennen nach ca. 10 Minuten','Agent-Nutzer können bei MaxAuthTries=3 schneller anschlagen'],
+    use:'Praktisch jeder SSH-Server.',
+    not:'Extrem langsame Authentifizierung oder sehr viele Agent-Keys ohne IdentitiesOnly – dann Werte anpassen.',
+    cmd:`cat > /etc/ssh/sshd_config.d/00-lynis-hardening.conf <<'EOF'\nLogLevel VERBOSE\nMaxAuthTries 3\nLoginGraceTime 60\nClientAliveInterval 300\nClientAliveCountMax 2\nTCPKeepAlive no\nPermitEmptyPasswords no\nIgnoreRhosts yes\nEOF\nsshd -t && systemctl reload ssh`,
+    undo:'Betroffene Zeilen aus dem SSH-Drop-in entfernen und neu laden.',
+    undoCmd:`# Zeilen aus /etc/ssh/sshd_config.d/00-lynis-hardening.conf entfernen\nsshd -t && systemctl reload ssh`
+  },
+  {
+    id:'ssh_maxsessions', g:3, title:'SSH MaxSessions begrenzen',
+    on:false, risk:'Mittel', ref:'SSH-7408',
+    short:'Erlaubt maximal 2 parallele Multiplex-Sessions pro SSH-Verbindung.',
+    what:'Setzt MaxSessions 2 in der SSH-Konfiguration.',
+    why:'Bremst die Vervielfachung von Shells über eine bereits bestehende Verbindung aus.',
+    up:['Kleinere Ausbreitungsfläche bei gestohlener SSH-Verbindung'],
+    down:['Ansible/ControlMaster/Tmux mit vielen parallelen Sessions stoßen an das Limit'],
+    use:'Server mit normaler interaktiver Nutzung und wenigen parallelen SSH-Sessions.',
+    not:'Automatisierung mit SSH-Multiplexing oder Admins mit vielen gleichzeitigen Shells über eine Verbindung.',
+    cmd:`cat > /etc/ssh/sshd_config.d/00-lynis-hardening.conf <<'EOF'\nMaxSessions 2\nEOF\nsshd -t && systemctl reload ssh`,
+    undo:'Direktive entfernen oder höheren Wert setzen, dann neu laden.',
+    undoCmd:`# MaxSessions-Zeile anpassen/entfernen in /etc/ssh/sshd_config.d/00-lynis-hardening.conf\nsshd -t && systemctl reload ssh`
+  },
+  {
+    id:'ssh_forwarding', g:3, title:'SSH TCP-Forwarding deaktivieren',
+    on:false, risk:'Hoch', ref:'SSH-7408',
+    short:'Verbietet SSH-Tunnel und Port-Forwarding.',
+    what:'Setzt AllowTcpForwarding no in der SSH-Konfiguration.',
+    why:'Verhindert, dass SSH-Verbindungen als Tunnel oder Port-Forwarder (inkl. ProxyJump) missbraucht werden.',
+    up:['Kein Tunneling/Port-Forwarding über SSH','Weniger Pivot-Möglichkeiten nach einem Zugriff'],
+    down:['SSH-Tunnel, Port-Forwards, VPN-over-SSH und ProxyJump funktionieren nicht mehr'],
+    use:'Server, die ausschließlich als Login-/Deploy-Ziel dienen.',
+    not:'Admins mit SSH-Tunneln, Jump-Hosts, Portweiterleitungen oder Datenbankzugriff über SSH-Forwarding.',
+    cmd:`cat > /etc/ssh/sshd_config.d/00-lynis-hardening.conf <<'EOF'\nAllowTcpForwarding no\nEOF\nsshd -t && systemctl reload ssh`,
+    undo:'Direktive entfernen oder auf yes setzen, dann neu laden.',
+    undoCmd:`# AllowTcpForwarding-Zeile anpassen/entfernen\nsshd -t && systemctl reload ssh`
+  },
+  {
+    id:'ssh_crypto', g:3, title:'SSH moderne Krypto-Algorithmen',
+    on:false, risk:'Mittel', ref:'SSH-7408',
+    short:'Beschränkt SSH auf moderne Kex-, Cipher- und MAC-Verfahren.',
+    what:'Erlaubt per Whitelist nur aktuelle Algorithmen (Curve25519, ChaCha20-Poly1305, AES-GCM, ETM-HMACs).',
+    why:'Entfernt schwache und veraltete Verfahren aus der SSH-Aushandlung.',
+    up:['Starke Verschlüsselung und Schlüsselaustausch','Keine Downgrade-Angriffe auf alte Cipher'],
+    down:['Sehr alte SSH-Clients oder Embedded-Geräte (OpenSSH < 7.4) können sich nicht mehr verbinden'],
+    use:'Server mit aktuellen Clients (OpenSSH 7.4+ / moderne Distributionen).',
+    not:'Umgebungen mit alten Appliances, Legacy-Clients oder älteren OpenSSH-Versionen.',
+    cmd:`cat > /etc/ssh/sshd_config.d/00-lynis-hardening.conf <<'EOF'\nKexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512\nCiphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr\nMACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-512,hmac-sha2-256\nEOF\nsshd -t && systemctl reload ssh`,
+    undo:'Whitelist-Zeilen entfernen, dann neu laden.',
+    undoCmd:`# KexAlgorithms-/Ciphers-/MACs-Zeilen entfernen\nsshd -t && systemctl reload ssh`
+  },
+  {
+    id:'ssh_password_disable', g:3, title:'SSH Passwort-Login deaktivieren',
+    on:false, risk:'Hoch', ref:'SSH-7408',
+    short:'Eliminiert Passwort-Brute-Force über SSH – nur noch öffentlicher Schlüssel-Login.',
+    what:'Setzt PasswordAuthentication no und deaktiviert die interaktive Passwort-Abfrage (KbdInteractiveAuthentication bzw. ChallengeResponseAuthentication).',
+    why:'Passwörter sind brute-forcebar; öffentliche Schlüssel sind deutlich schwerer zu erraten oder zu stehlen.',
+    up:['Kein Passwort-Raten mehr','Deutlich härtere Zugangskontrolle'],
+    down:['Nutzer ohne funktionierenden SSH-Key und ohne Passwort-Fallback sind ausgesperrt','Vorher neuen Key-Login testen und Konsolenzugang bereithalten'],
+    use:'Wenn geprüfte SSH-Keys vorhanden sind und ein Konsolen-/Break-Glass-Zugang existiert.',
+    not:'Wenn Passwort-Login genutzt wird, keine autorisierten Keys existieren oder kein Konsolenzugang verfügbar ist.',
+    cmd:`cat > /etc/ssh/sshd_config.d/00-lynis-hardening.conf <<'EOF'\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n# ältere Systeme: ChallengeResponseAuthentication no\nEOF\nsshd -t && systemctl reload ssh`,
+    undo:'Passwort-Login wieder erlauben (nur bewusst!) und neu laden.',
+    undoCmd:`# PasswordAuthentication auf yes setzen\nsshd -t && systemctl reload ssh`
+  },
+  {
+    id:'ssh_root_prohibit', g:3, title:'SSH Root-Login nur mit Schlüssel',
+    on:false, risk:'Mittel', ref:'SSH-7408',
+    short:'Blockiert Root-Passwort-Login über SSH, erlaubt Root aber per Schlüssel.',
+    what:'Setzt PermitRootLogin prohibit-password.',
+    why:'Schützt Root vor Passwort-Angriffen, ohne bestehende Root-Key-Workflows zu brechen.',
+    up:['Kein Root-Passwort-Login über SSH','Sauberer sudo-Workflow möglich'],
+    down:['Ohne hinterlegten Root-Key ist direkter Root-Login über SSH nicht mehr möglich'],
+    use:'Server mit Root-SSH-Key oder sauberem sudo-Workflow.',
+    not:'Systeme, bei denen Root ausschließlich per Passwort über SSH verwaltet wird oder kein Root-Key gepflegt ist.',
+    cmd:`cat > /etc/ssh/sshd_config.d/00-lynis-hardening.conf <<'EOF'\nPermitRootLogin prohibit-password\nEOF\nsshd -t && systemctl reload ssh`,
+    undo:'Root-Login-Verhalten anpassen und neu laden.',
+    undoCmd:`# PermitRootLogin anpassen/entfernen\nsshd -t && systemctl reload ssh`
+  },
+  {
+    id:'ssh_banner', g:3, title:'SSH-Login-Banner setzen',
+    on:false, risk:'Gering', ref:'BANN-7126, BANN-7136',
+    short:'Zeigt vor dem SSH-Login einen rechtlichen Hinweis.',
+    what:'Schreibt /etc/issue.net und setzt Banner /etc/issue.net in der SSH-Konfiguration.',
+    why:'Erfüllt Compliance-/Audit-Anforderungen an einen Zugangshinweis.',
+    up:['Klarer rechtlicher Hinweis','Compliance-Baustein für regulierte Umgebungen'],
+    down:['Kein technischer Sicherheitsgewinn','Banner kann in Automatisierung und Logs störend sein'],
+    use:'Externe oder regulierte Server mit Compliance-Vorgaben.',
+    not:'Interne Systeme ohne Banner-Pflicht oder Umgebungen, die Banner-Ausgaben in Automatisierung störend finden.',
+    cmd:`cat > /etc/issue.net <<'EOF'\nAuthorized use only. All activity may be logged and monitored.\nDisconnect now if you are not an authorized user.\nEOF\ncat > /etc/ssh/sshd_config.d/00-lynis-hardening.conf <<'EOF'\nBanner /etc/issue.net\nEOF\nsshd -t && systemctl reload ssh`,
+    undo:'Banner-Direktive entfernen und /etc/issue.net löschen.',
+    undoCmd:`rm -f /etc/issue.net\n# Banner-Zeile entfernen\nsshd -t && systemctl reload ssh`
+  },
+  {
+    id:'auth_login_defs', g:3, title:'Passwortrichtlinie in /etc/login.defs',
+    on:false, risk:'Mittel', ref:'AUTH-9230, AUTH-9262',
+    short:'Setzt Passwort-Ablauf und teurere SHA-Crypt-Hashes für neue Passwörter.',
+    what:'Setzt PASS_MAX_DAYS 365, PASS_MIN_DAYS 1, PASS_WARN_AGE 7 sowie SHA_CRYPT_MIN_ROUNDS 65536 und MAX_ROUNDS 100000.',
+    why:'Klare Policy und teurere Hashes erschweren Offline-Cracking bei einem Hash-Diebstahl.',
+    up:['Compliance-taugliche Passwort-Policy','Stärkere Hashes bei neuen Passwörtern'],
+    down:['Rotation kann Service-/Automatisierungs-Konten treffen','NIST rät teils von Zwangsrotation ab','Wirkt nur bei neu gesetzten Passwörtern'],
+    use:'Klassische Compliance-Umgebungen mit Passwort-Login und klarer Policy.',
+    not:'Key-only-SSH-Server, moderne NIST-Policy ohne Zwangsrotation oder viele Service-Accounts.',
+    cmd:`# In /etc/login.defs setzen (aktive Zeilen ersetzen, fehlende ergänzen)\nPASS_MAX_DAYS 365\nPASS_MIN_DAYS 1\nPASS_WARN_AGE 7\nSHA_CRYPT_MIN_ROUNDS 65536\nSHA_CRYPT_MAX_ROUNDS 100000`,
+    undo:'Werte in /etc/login.defs wieder anpassen; bestehende Passwörter bleiben unberührt.',
+    undoCmd:'# PASS_* und SHA_CRYPT_* in /etc/login.defs entsprechend zurücksetzen'
+  },
+  {
+    id:'auth_pwquality', g:3, title:'PAM-Passwortstärke (libpam-pwquality)',
+    on:false, risk:'Gering', ref:'AUTH-9262',
+    short:'Erzwingt stärkere neue Passwörter über PAM.',
+    what:'Installiert libpam-pwquality, setzt minlen = 8 und aktiviert das Modul per pam-auth-update.',
+    why:'Verhindert schwache oder triviale Passwörter bei künftigen Passwortänderungen.',
+    up:['Bessere Passwortqualität','Bestehende Passwörter bleiben unverändert'],
+    down:['Bewusst einfache Test-/Übergangspasswörter werden abgewiesen'],
+    use:'Systeme mit menschlichen Passwort-Logins.',
+    not:'Reine Key-Authentifizierung oder automatisierte Account-Provisionierung mit eigenen Regeln.',
+    cmd:`apt-get install -y --no-install-recommends libpam-pwquality\n# In /etc/security/pwquality.conf ergänzen:\nminlen = 8\nDEBIAN_FRONTEND=noninteractive pam-auth-update --enable pwquality`,
+    undo:'PAM-Modul deaktivieren und Paket entfernen.',
+    undoCmd:`pam-auth-update --disable pwquality\napt-get remove libpam-pwquality`
+  },
+  {
+    id:'file_permissions', g:3, title:'Rechte sensibler Systemdateien prüfen',
+    on:true, risk:'Sehr gering', ref:'FILE-7524',
+    short:'Korrigiert Rechte von shadow, gshadow, sudoers und deren Backups.',
+    what:'Entfernt o-rwx und setzt root als Eigentümer für /etc/shadow, /etc/gshadow, deren Backups, /etc/sudoers und /etc/sudoers.d/*.',
+    why:'Diese Dateien enthalten Passwort-Hashes und sudo-Regeln und dürfen für andere Nutzer nicht lesbar oder schreibbar sein.',
+    up:['Schützt Passwort-Hashes und sudo-Regeln','Sehr sicherer Standard mit minimalem Risiko'],
+    down:['Praktisch keine; exotische Tools mit Nicht-root-Zugriff auf diese Dateien würden scheitern'],
+    use:'Alle Server.',
+    not:'Praktisch keine Ausnahme.',
+    cmd:`chmod o-rwx /etc/shadow /etc/gshadow /etc/shadow- /etc/gshadow- /etc/sudoers /etc/sudoers.d/*\nchown root /etc/shadow /etc/gshadow /etc/shadow- /etc/gshadow- /etc/sudoers /etc/sudoers.d/*`,
+    undo:'Rechte werden absichtlich nur für other entfernt – ein Zurückdrehen ist nicht empfohlen.',
+    undoCmd:'# Backup falls nötig: /var/backups/harden-*'
+  },
+  {
+    id:'compiler_restrict', g:3, title:'Compiler für andere Nutzer sperren',
+    on:false, risk:'Mittel', ref:'HRDN-7222',
+    short:'Sperrt gcc, g++, cc, c++ und as für normale Nutzer aus.',
+    what:'Entfernt Lese-/Ausführrechte für other auf den aufgelösten Compiler-Binaries.',
+    why:'Ein Angreifer kann nach einer Lücke keine eigenen Programme oder Exploits mehr kompilieren.',
+    up:['Erschwert Post-Exploitation','Weniger Werkzeuge für Angreifer'],
+    down:['Normale Nutzer können ohne eigene Toolchain nicht mehr kompilieren; sudo/Root und Gruppen bleiben möglich'],
+    use:'Server, auf denen nur Dienste laufen und nicht entwickelt/gebaut wird.',
+    not:'Entwicklungsserver, CI-Runner, Build-Hosts oder Systeme, auf denen Nutzer eigene Software bauen.',
+    cmd:`for c in gcc g++ cc c++ as; do\n  p="$(readlink -f "$(command -v "$c")")"\n  [ -x "$p" ] && chmod o-rx "$p"\ndone`,
+    undo:'Ausführrechte für other wiederherstellen.',
+    undoCmd:`for c in gcc g++ cc c++ as; do\n  p="$(readlink -f "$(command -v "$c")")"\n  [ -x "$p" ] && chmod o+rx "$p"\ndone`
+  },
+  {
+    id:'apache_evasive', g:4, title:'Apache mod_evasive (Rate-Limit)',
+    on:false, risk:'Mittel', ref:'HTTP-6640',
+    short:'Bremst einfache Floods und wiederholte Zugriffe auf Apache aus.',
+    what:'Installiert libapache2-mod-evasive und aktiviert das Modul per a2enmod.',
+    why:'Erkennt einfache Floods/Scanmuster und sperrt wiederholte Zugriffe temporär.',
+    up:['Einfacher Rate-Limit-Schutz','Sinnvoll für direkt erreichbare Apache-Hosts'],
+    down:['Hinter Proxy/NAT/CDN ohne korrekte Client-IP drohen Fehlsperren legitimer Clients','Falsche Schwellen treffen Nutzer'],
+    use:'Direkt erreichbarer Apache-Server mit klarer Client-IP.',
+    not:'Reverse-Proxy/CDN-Setups (X-Forwarded-For beachten), hohe legitime Parallelzugriffe oder vorgelagerte WAF/Cloud-Schutz.',
+    cmd:`apt-get install -y --no-install-recommends libapache2-mod-evasive\na2enmod evasive\napache2ctl configtest && systemctl reload apache2`,
+    undo:'Modul deaktivieren, optional Paket entfernen.',
+    undoCmd:`a2dismod evasive && systemctl reload apache2\n# optional: apt-get remove libapache2-mod-evasive`
+  },
+  {
+    id:'apache_modsecurity', g:4, title:'Apache ModSecurity (DetectionOnly)',
+    on:false, risk:'Mittel', ref:'HTTP-6643',
+    short:'Web-Application-Firewall im Beobachtungsmodus – loggt, blockt aber noch nicht.',
+    what:'Installiert libapache2-mod-security2, übernimmt die empfohlene Konfiguration, setzt SecRuleEngine DetectionOnly und aktiviert security2.',
+    why:'Macht verdächtige Requests sichtbar, ohne sofort Fehlsperren zu riskieren – gut zum Kennenlernen und für eine Basislinie.',
+    up:['WAF-Logging ohne sofortige Blockaden','Spätere Verschärfung auf Basis echter Logs möglich'],
+    down:['Mehr CPU-/Speicherlast und Logvolumen','Blockt im DetectionOnly-Modus noch nichts'],
+    use:'Exponierte Apache-Webserver, die Angriffe zunächst sichtbar machen wollen.',
+    not:'Sehr leistungsschwache Hosts, interne Testserver ohne Log-Auswertung oder Setups, die sofort blockieren sollen.',
+    cmd:`apt-get install -y --no-install-recommends libapache2-mod-security2\ncp -a /etc/modsecurity/modsecurity.conf-recommended /etc/modsecurity/modsecurity.conf\n# In /etc/modsecurity/modsecurity.conf:\nSecRuleEngine DetectionOnly\na2enmod security2\napache2ctl configtest && systemctl reload apache2`,
+    undo:'Modul deaktivieren und Konfiguration zurücksetzen.',
+    undoCmd:`a2dismod security2 && systemctl reload apache2\n# optional: apt-get remove libapache2-mod-security2`
+  },
+  {
+    id:'php_url_fopen', g:4, title:'PHP allow_url_fopen = Off',
+    on:false, risk:'Mittel', ref:'PHP-2376',
+    short:'Verbietet PHP, entfernte URLs als Dateien zu öffnen.',
+    what:'Legt allow_url_fopen = Off in den conf.d-Verzeichnissen für Apache und PHP-FPM ab.',
+    why:'Reduziert SSRF- und Remote-Include-Risiken, wenn keine Remote-URL-Fetches nötig sind.',
+    up:['Weniger Wege, externe URLs als Datei zu öffnen','Schützt vor typischen Include-/SSRF-Mustern'],
+    down:['Manche Web-Updater, Plugins, Themes oder Legacy-Apps laden per URL und brechen'],
+    use:'PHP-Anwendungen ohne Remote-Includes/URL-Fetches über fopen.',
+    not:'WordPress-/Plugin-Auto-Updater oder Legacy-Anwendungen, die allow_url_fopen benötigen.',
+    cmd:`for d in /etc/php/*/apache2/conf.d /etc/php/*/fpm/conf.d; do\n  echo 'allow_url_fopen = Off' > "$d/99-hardening-urlfopen.ini"\ndone\n# danach Apache/PHP-FPM neu laden`,
+    undo:'INI-Dateien entfernen und Webserver/PHP-FPM neu laden.',
+    undoCmd:`rm -f /etc/php/*/apache2/conf.d/99-hardening-urlfopen.ini /etc/php/*/fpm/conf.d/99-hardening-urlfopen.ini\nsystemctl reload apache2 2>/dev/null || true\nsystemctl reload php*-fpm 2>/dev/null || true`
+  },
+  {
+    id:'acct', g:5, title:'Process Accounting (acct)',
+    on:true, risk:'Gering', ref:'ACCT-9622',
+    short:'Protokolliert ausgeführte Befehle und Ressourcenverbrauch pro Prozess.',
+    what:'Installiert acct und aktiviert den Dienst per systemctl enable --now.',
+    why:'Ermöglicht Forensik und Incident-Analyse: wer hat wann welchen Befehl ausgeführt.',
+    up:['Nachvollziehbarkeit von Befehlen','Hilft bei der Aufklärung nach Vorfällen'],
+    down:['Erzeugt laufend kleine Logdaten in /var/log/account','Kann in sehr speicher-/I/O-knappen Umgebungen unerwünscht sein'],
+    use:'Server mit Bedarf an Nachvollziehbarkeit von Befehlen.',
+    not:'Datenschutzsensible Systeme mit Vorgabe gegen Befehls-Logging oder extrem limitierte Embedded-Systeme.',
+    cmd:`apt-get install -y --no-install-recommends acct\nsystemctl enable --now acct`,
+    undo:'Dienst stoppen und Paket entfernen.',
+    undoCmd:`systemctl disable --now acct\napt-get remove acct`
+  },
+  {
+    id:'sysstat', g:5, title:'sysstat (Performance-Historie)',
+    on:true, risk:'Gering', ref:'ACCT-9626',
+    short:'Sammelt CPU-, RAM-, I/O- und Netzwerk-Historie für Analyse und Forensik.',
+    what:'Installiert sysstat, aktiviert ENABLED="true" in /etc/default/sysstat und startet den Dienst.',
+    why:'Liefert Verläufe statt Momentaufnahmen – hilfreich bei Lastproblemen und Incidents.',
+    up:['Performance-Historie über Tage/Wochen','Geringe Last, großer Diagnosenutzen'],
+    down:['Regelmäßige Statistikdateien in /var/log/sysstat','Ohne Retention-Aufräumen wächst der Ordner'],
+    use:'Fast alle Server, insbesondere zur Performance- und Incident-Analyse.',
+    not:'Systeme mit minimalem Schreibbudget (SD-Karte/Embedded) oder ohne Diagnosebedarf.',
+    cmd:`apt-get install -y --no-install-recommends sysstat\nsed -i -E 's|^[[:space:]]*#*[[:space:]]*ENABLED[[:space:]]*=.*|ENABLED="true"|' /etc/default/sysstat\nsystemctl enable --now sysstat`,
+    undo:'Dienst stoppen, ENABLED auf false setzen, optional Paket entfernen.',
+    undoCmd:`systemctl disable --now sysstat\nsed -i -E 's|^[[:space:]]*ENABLED[[:space:]]*=.*|ENABLED="false"|' /etc/default/sysstat`
+  },
+  {
+    id:'auditd', g:5, title:'Linux Audit Daemon (auditd)',
+    on:true, risk:'Mittel', ref:'ACCT-9628',
+    short:'Kernel-Auditierung für Forensik und Compliance.',
+    what:'Installiert auditd und aktiviert den Dienst per systemctl enable --now.',
+    why:'Protokolliert sicherheitsrelevante Systemaufrufe und Dateizugriffe auf Kernel-Ebene.',
+    up:['Tiefe Nachweise für Forensik/Compliance','Ergänzt klassische Logs um Kernel-Ereignisse'],
+    down:['Audit-Logs können stark wachsen und brauchen Rotation','In Containern oder sehr alten Kernen oft nicht sinnvoll nutzbar'],
+    use:'Physische Server/VMs mit Compliance-, Forensik- oder Nachweispflichten.',
+    not:'Minimal-Container, Systeme mit sehr kleinem Speicher-/Logbudget oder ohne Regelnutzung.',
+    cmd:`apt-get install -y --no-install-recommends auditd\nsystemctl enable --now auditd`,
+    undo:'Dienst stoppen und Paket entfernen.',
+    undoCmd:`systemctl disable --now auditd\napt-get remove auditd`
+  },
+  {
+    id:'aide_install', g:5, title:'AIDE installieren (Datei-Integrität)',
+    on:true, risk:'Gering', ref:'FINT-4350',
+    short:'Stellt Werkzeuge bereit, um Dateiänderungen anhand einer Datenbank zu erkennen.',
+    what:'Installiert das Paket aide.',
+    why:'Eine Referenzdatenbank ermöglicht es, spätere Änderungen an wichtigen Dateien zuverlässig zu erkennen.',
+    up:['Integritätsbasis für Überwachung','Baustein für Compliance-Anforderungen'],
+    down:['Installation allein bringt noch keinen Schutz','Datenbank muss bewusst erstellt und regelmäßig geprüft werden'],
+    use:'Server mit Integritäts-/Compliance-Anforderungen.',
+    not:'Systeme, auf denen kein regelmäßiger AIDE-Lauf eingeplant wird – dann nur unnötiges Paket.',
+    cmd:'apt-get install -y --no-install-recommends aide',
+    undo:'Paket wieder entfernen.',
+    undoCmd:'apt-get remove aide'
+  },
+  {
+    id:'aide_init', g:5, title:'AIDE-Datenbank initialisieren',
+    on:false, risk:'Mittel', ref:'FINT-4350',
+    short:'Erstellt die erste Referenzdatenbank für Datei-Integritätsprüfungen.',
+    what:'Führt aide --init aus und verschiebt aide.db.new nach aide.db.',
+    why:'Ohne initiale Datenbank gibt es keinen Vergleichsstand, gegen den Änderungen geprüft werden können.',
+    up:['Startet die eigentliche Integritätsüberwachung','Erkennt spätere Manipulation an Dateien'],
+    down:['Je nach Systemgröße mehrere Minuten CPU/I/O','Muss nach großen Systemänderungen aktualisiert werden'],
+    use:'Nach AIDE-Installation auf Servern mit Integritätsüberwachung.',
+    not:'Sehr große Dateisysteme ohne Wartungsfenster, Low-Disk-Systeme oder wenn AIDE nicht regelmäßig genutzt wird.',
+    cmd:`aide --init\nmv /var/lib/aide/aide.db.new /var/lib/aide/aide.db`,
+    undo:'Datenbank entfernen – dann ist die Integritätsprüfung wieder ohne Referenz.',
+    undoCmd:'rm -f /var/lib/aide/aide.db /var/lib/aide/aide.db.new'
+  },
+  {
+    id:'rkhunter', g:5, title:'rkhunter (Rootkit-/Malware-Scanner)',
+    on:true, risk:'Gering', ref:'HRDN-7230',
+    short:'Zusätzlicher Rootkit-/Malware-Check ergänzend zur Datei-Integrität.',
+    what:'Installiert das Paket rkhunter.',
+    why:'Ergänzt AIDE & Co. um Rootkit-/Malware-Heuristiken und bekannte Muster.',
+    up:['Zusätzliche Erkennungslinie','Einfacher Überblick über verdächtige Dateien/Prozesse'],
+    down:['Kann nach Updates Fehlalarme melden','Braucht gelegentliche Pflege (--propupd); Netzwerkupdates können stören'],
+    use:'Server mit zusätzlicher Malware-/Rootkit-Erkennung.',
+    not:'Sehr ressourcenknappe Systeme oder Umgebungen, in denen Scanner nicht gewartet werden.',
+    cmd:'apt-get install -y --no-install-recommends rkhunter',
+    undo:'Paket wieder entfernen.',
+    undoCmd:'apt-get remove rkhunter'
+  }
+];
+
+const FILTERS = [
+  {key:'all', label:'Alle', count:()=>items.length},
+  {key:'on', label:'Empfohlen', count:()=>items.filter(i=>i.on).length},
+  {key:'off', label:'Optional', count:()=>items.filter(i=>!i.on).length}
+];
+
+const els = {
+  navOverview: document.getElementById('navOverview'),
+  navStep: document.getElementById('navStep'),
+  viewOverview: document.getElementById('viewOverview'),
+  viewStep: document.getElementById('viewStep'),
+  heroStats: document.getElementById('heroStats'),
+  startBtn: document.getElementById('startBtn'),
+  jumpRecommended: document.getElementById('jumpRecommended'),
+  overviewSearch: document.getElementById('overviewSearch'),
+  filterChips: document.getElementById('filterChips'),
+  resultLine: document.getElementById('resultLine'),
+  overviewGroups: document.getElementById('overviewGroups'),
+  sideSearch: document.getElementById('sideSearch'),
+  stepList: document.getElementById('stepList'),
+  sideOverview: document.getElementById('sideOverview'),
+  pText: document.getElementById('pText'),
+  pFill: document.getElementById('pFill'),
+  detail: document.getElementById('detail')
+};
+
+const state = {view:'overview', idx:0, overviewFilter:'all', overviewQuery:'', sideQuery:''};
+const visited = new Set();
+
+const ESC_MAP = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
+const esc = s => String(s).replace(/[&<>"']/g, c => ESC_MAP[c]);
+
+const groupById = id => GROUPS.find(g => g.id === id);
+const groupName = id => (groupById(id) || {}).name || '';
+
+function riskClass(r){
+  const s = String(r).toLowerCase();
+  if(s.includes('sehr')) return 'sev-verylow';
+  if(s.includes('gering')) return 'sev-low';
+  if(s.includes('mittel')) return 'sev-mid';
+  return 'sev-high';
+}
+
+function matches(it, q){
+  if(!q) return true;
+  const hay = (it.title + ' ' + it.short + ' ' + it.what + ' ' + it.risk + ' ' + it.ref + ' ' + it.id).toLowerCase();
+  return q.split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+}
+
+function saveVisited(){
+  try{ localStorage.setItem('hs-visited', JSON.stringify([...visited])); }catch(e){}
+}
+function saveLast(){
+  try{ localStorage.setItem('hs-last', String(state.idx)); }catch(e){}
+}
+function markVisited(i){
+  const id = items[i].id;
+  if(!visited.has(id)){ visited.add(id); saveVisited(); }
+}
+function setHash(h){
+  try{ history.replaceState(null, '', h); }catch(e){ try{ location.hash = h; }catch(_){} }
+}
+
+const badgeDefault = it => it.on
+  ? '<span class="badge on" title="Von harden.sh standardmäßig aktiviert">Standard: AN</span>'
+  : '<span class="badge off" title="Optional – von harden.sh nicht standardmäßig aktiviert">Standard: AUS</span>';
+const badgeRisk = it => '<span class="badge ' + riskClass(it.risk) + '">Risiko: ' + esc(it.risk) + '</span>';
+
+function renderHeroStats(){
+  const onCount = items.filter(i => i.on).length;
+  els.heroStats.innerHTML =
+    '<div class="stat"><b>' + items.length + '</b><span>Maßnahmen</span></div>' +
+    '<div class="stat"><b>' + onCount + '</b><span>Standard: AN</span></div>' +
+    '<div class="stat"><b>' + (items.length - onCount) + '</b><span>Optional</span></div>' +
+    '<div class="stat"><b>' + visited.size + '</b><span>angesehen</span></div>';
+}
+
+function renderChips(){
+  els.filterChips.innerHTML = FILTERS.map(f =>
+    '<button class="chip' + (state.overviewFilter === f.key ? ' active' : '') + '" data-filter="' + f.key + '" type="button">' +
+    f.label + ' (' + f.count() + ')</button>'
+  ).join('');
+}
+
+function cardHtml(it, i){
+  return '<button class="card g' + it.g + '" type="button" data-idx="' + i + '">' +
+    '<div class="card-top">' +
+      '<span class="num">' + String(i + 1).padStart(2, '0') + '</span>' +
+      '<span style="display:flex;gap:4px;flex-wrap:wrap">' + badgeDefault(it) + badgeRisk(it) + '</span>' +
+    '</div>' +
+    '<h3>' + esc(it.title) + '</h3>' +
+    '<p>' + esc(it.short) + '</p>' +
+    '<div class="card-foot">' +
+      '<span class="ref">' + esc(it.ref) + '</span>' +
+      '<span class="open">' + (visited.has(it.id) ? '<span class="seen">✓</span> ' : '') + 'Details →</span>' +
+    '</div>' +
+  '</button>';
+}
+
+function renderOverviewGroups(){
+  const q = state.overviewQuery.trim().toLowerCase();
+  let shown = 0;
+  const html = GROUPS.map(g => {
+    const rows = items.map((it, i) => ({it, i})).filter(({it}) => {
+      if(it.g !== g.id) return false;
+      if(state.overviewFilter === 'on' && !it.on) return false;
+      if(state.overviewFilter === 'off' && it.on) return false;
+      return matches(it, q);
+    });
+    shown += rows.length;
+    if(!rows.length) return '';
+    return '<section class="group g' + g.id + '">' +
+      '<div class="group-head">' +
+        '<div class="gnum">' + g.id + '</div>' +
+        '<div><h2>' + esc(g.name) + '</h2><p>' + esc(g.desc) + '</p></div>' +
+        '<span class="gcount">' + rows.length + ' Punkte</span>' +
+      '</div>' +
+      '<div class="cards">' + rows.map(({it, i}) => cardHtml(it, i)).join('') + '</div>' +
+    '</section>';
+  }).join('');
+  els.overviewGroups.innerHTML = html || '<div class="empty">Keine Maßnahmen gefunden. Suche oder Filter anpassen.</div>';
+  els.resultLine.textContent = shown + ' von ' + items.length + ' Maßnahmen';
+}
+
+function renderOverview(){
+  renderHeroStats();
+  renderChips();
+  renderOverviewGroups();
+}
+
+function renderStepList(){
+  const q = state.sideQuery.trim().toLowerCase();
+  let html = '';
+  let lastG = 0;
+  items.forEach((it, i) => {
+    if(!matches(it, q)) return;
+    if(it.g !== lastG){
+      html += '<div class="sgroup">' + it.g + ' · ' + esc(groupName(it.g)) + '</div>';
+      lastG = it.g;
+    }
+    const active = i === state.idx;
+    const seen = visited.has(it.id);
+    html += '<button class="sitem' + (active ? ' active' : '') + '" type="button" data-idx="' + i + '">' +
+      '<span class="snum">' + String(i + 1).padStart(2, '0') + '</span>' +
+      '<span class="stxt">' + esc(it.title) + '</span>' +
+      '<span class="scheck">' + (seen ? '✓' : '') + '</span>' +
+    '</button>';
+  });
+  els.stepList.innerHTML = html || '<div class="sempty">Keine Treffer in der Liste.</div>';
+}
+
+function renderDetail(){
+  const it = items[state.idx];
+  els.detail.className = 'detail g' + it.g;
+  els.detail.innerHTML =
+    '<div class="crumb">Schritt ' + (state.idx + 1) + ' von ' + items.length + ' · Gruppe ' + it.g + ' · ' + esc(groupName(it.g)) + '</div>' +
+    '<div class="detail-title">' +
+      '<div class="stepnum-big">' + String(state.idx + 1).padStart(2, '0') + '</div>' +
+      '<div>' +
+        '<h2>' + esc(it.title) + '</h2>' +
+        '<div class="badges">' + badgeDefault(it) + badgeRisk(it) + '<span class="badge ref">Lynis: ' + esc(it.ref) + '</span></div>' +
+      '</div>' +
+    '</div>' +
+    '<p class="lead">' + esc(it.short) + '</p>' +
+    '<div class="grid2">' +
+      '<div class="box what"><h3>Was es macht</h3><p>' + esc(it.what) + '</p></div>' +
+      '<div class="box why"><h3>Warum</h3><p>' + esc(it.why) + '</p></div>' +
+    '</div>' +
+    '<div class="procon">' +
+      '<div class="box up"><h3>Vorteile</h3><ul>' + it.up.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' +
+      '<div class="box down"><h3>Nachteile</h3><ul>' + it.down.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' +
+    '</div>' +
+    '<div class="grid2">' +
+      '<div class="box use"><h3>Passt für</h3><p>' + esc(it.use) + '</p></div>' +
+      '<div class="box not"><h3>Eher nicht</h3><p>' + esc(it.not) + '</p></div>' +
+    '</div>' +
+    '<div class="box cmd">' +
+      '<div class="box-head"><h3>So anwenden</h3><button class="copy" id="copyBtn" type="button">Kopieren</button></div>' +
+      '<pre><code>' + esc(it.cmd) + '</code></pre>' +
+    '</div>' +
+    '<div class="box undo">' +
+      '<h3>Rückgängig / beachten</h3>' +
+      '<p>' + esc(it.undo) + '</p>' +
+      (it.undoCmd ? '<pre>' + esc(it.undoCmd) + '</pre>' : '') +
+    '</div>' +
+    '<div class="navrow">' +
+      '<button class="btn" id="prevBtn" type="button"' + (state.idx === 0 ? ' disabled' : '') + '>← Vorheriger Schritt</button>' +
+      '<span class="navpos">' + (state.idx + 1) + ' / ' + items.length + '</span>' +
+      '<button class="btn primary" id="nextBtn" type="button"' + (state.idx === items.length - 1 ? ' disabled' : '') + '>Nächster Schritt →</button>' +
+    '</div>';
+
+  const prev = document.getElementById('prevBtn');
+  const next = document.getElementById('nextBtn');
+  const copy = document.getElementById('copyBtn');
+  if(prev) prev.addEventListener('click', () => openItem(state.idx - 1));
+  if(next) next.addEventListener('click', () => openItem(state.idx + 1));
+  if(copy) copy.addEventListener('click', e => copyText(it.cmd, e.currentTarget));
+}
+
+function renderStep(){
+  els.sideSearch.value = state.sideQuery;
+  els.pText.textContent = visited.size + ' / ' + items.length;
+  els.pFill.style.width = Math.round(visited.size / items.length * 100) + '%';
+  renderStepList();
+  renderDetail();
+}
+
+function renderAll(){
+  els.navOverview.classList.toggle('active', state.view === 'overview');
+  els.navStep.classList.toggle('active', state.view === 'step');
+  els.viewOverview.classList.toggle('hidden', state.view !== 'overview');
+  els.viewStep.classList.toggle('hidden', state.view !== 'step');
+  if(state.view === 'overview') renderOverview();
+  else renderStep();
+}
+
+function openItem(i){
+  if(i < 0 || i >= items.length) return;
+  state.view = 'step';
+  state.idx = i;
+  markVisited(i);
+  saveLast();
+  setHash('#schritt/' + encodeURIComponent(items[i].id));
+  renderAll();
+  window.scrollTo(0, 0);
+}
+
+function showOverview(){
+  state.view = 'overview';
+  setHash('#overview');
+  renderAll();
+  window.scrollTo(0, 0);
+}
+
+function applyHash(){
+  const h = location.hash || '';
+  if(h.startsWith('#schritt/') || h.startsWith('#step/')){
+    const id = decodeURIComponent(h.replace(/^#(schritt|step)\//, ''));
+    const i = items.findIndex(it => it.id === id);
+    if(i >= 0){
+      state.view = 'step';
+      state.idx = i;
+      markVisited(i);
+      saveLast();
+      renderAll();
+      return;
+    }
+  }
+  state.view = 'overview';
+  renderAll();
+}
+
+async function copyText(text, btn){
+  let ok = false;
+  try{
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  }catch(e){
+    try{
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ok = document.execCommand('copy');
+      ta.remove();
+    }catch(_){}
+  }
+  const old = btn.textContent;
+  btn.textContent = ok ? 'Kopiert' : 'Fehler';
+  setTimeout(() => { btn.textContent = old; }, 1400);
+}
+
+els.navOverview.addEventListener('click', showOverview);
+els.navStep.addEventListener('click', () => openItem(state.idx));
+els.sideOverview.addEventListener('click', showOverview);
+els.startBtn.addEventListener('click', () => openItem(0));
+els.jumpRecommended.addEventListener('click', () => {
+  state.overviewFilter = 'on';
+  state.overviewQuery = '';
+  els.overviewSearch.value = '';
+  renderOverview();
+});
+els.overviewSearch.addEventListener('input', () => {
+  state.overviewQuery = els.overviewSearch.value;
+  renderOverviewGroups();
+});
+els.filterChips.addEventListener('click', e => {
+  const b = e.target.closest('[data-filter]');
+  if(!b) return;
+  state.overviewFilter = b.dataset.filter;
+  renderOverview();
+});
+els.overviewGroups.addEventListener('click', e => {
+  const c = e.target.closest('.card');
+  if(!c) return;
+  openItem(Number(c.dataset.idx));
+});
+els.sideSearch.addEventListener('input', () => {
+  state.sideQuery = els.sideSearch.value;
+  renderStepList();
+});
+els.stepList.addEventListener('click', e => {
+  const b = e.target.closest('.sitem');
+  if(!b) return;
+  openItem(Number(b.dataset.idx));
+});
+document.addEventListener('keydown', e => {
+  if(state.view !== 'step') return;
+  if(e.altKey || e.ctrlKey || e.metaKey) return;
+  const tag = (document.activeElement && document.activeElement.tagName) || '';
+  if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if(e.key === 'ArrowLeft' && state.idx > 0) openItem(state.idx - 1);
+  else if(e.key === 'ArrowRight' && state.idx < items.length - 1) openItem(state.idx + 1);
+  else if(e.key === 'Escape') showOverview();
+});
+window.addEventListener('hashchange', applyHash);
+
+try{
+  const savedVisited = JSON.parse(localStorage.getItem('hs-visited') || '[]');
+  if(Array.isArray(savedVisited)){
+    savedVisited.forEach(id => { if(items.some(it => it.id === id)) visited.add(id); });
+  }
+  const savedLast = parseInt(localStorage.getItem('hs-last') || '', 10);
+  if(Number.isInteger(savedLast) && savedLast >= 0 && savedLast < items.length) state.idx = savedLast;
+}catch(e){}
+
+applyHash();
+</script>
+</body>
+</html>
